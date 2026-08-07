@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import secrets
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -25,22 +24,17 @@ app.secret_key = os.environ.get("TRACKER_SECRET_KEY", "ophidiomaniacs-secret-key
 DEFAULT_STATE: dict[str, Any] = {
     "profile": {
         "currentBalance": 0,
-        "currentInvested": 0,
         "monthlySalary": 0,
-        "inflationRate": 6,
-        "salaryIncrementRate": 8,
-        "expenseGrowthRate": 6,
-        "investmentReturnRate": 10,
     },
     "accounts": [
-        {"id": "bank", "name": "Bank savings", "kind": "cash", "balance": 0},
-        {"id": "cash", "name": "Cash", "kind": "cash", "balance": 0},
-        {"id": "sweep", "name": "Sweep", "kind": "investment", "balance": 0},
-        {"id": "fd", "name": "FD", "kind": "investment", "balance": 0},
-        {"id": "mutual_funds", "name": "Mutual funds", "kind": "investment", "balance": 0},
-        {"id": "stocks_index", "name": "Stocks / Index", "kind": "investment", "balance": 0},
+        {"id": "bank", "name": "Bank savings", "kind": "bank", "balance": 0},
+        {"id": "sweep", "name": "Sweep", "kind": "investment", "balance": 0, "principal": 0, "returns": 0},
+        {"id": "fd", "name": "FD", "kind": "investment", "balance": 0, "principal": 0, "returns": 0, "maturityDate": "", "matured": False},
+        {"id": "mutual_funds", "name": "Mutual funds", "kind": "investment", "balance": 0, "principal": 0, "returns": 0},
+        {"id": "stocks_index", "name": "Stocks / Index", "kind": "investment", "balance": 0, "principal": 0, "returns": 0},
     ],
     "transactions": [],
+    "portfolioLogs": [],
 }
 
 
@@ -97,10 +91,48 @@ def normalize_state(raw: dict[str, Any] | None) -> dict[str, Any]:
     state = deepcopy(DEFAULT_STATE)
     if not raw:
         return state
-    state["profile"].update(raw.get("profile") or {})
-    state["accounts"] = raw.get("accounts") or deepcopy(DEFAULT_STATE["accounts"])
+    incoming_profile = raw.get("profile") or {}
+    for key in state["profile"]:
+        if key in incoming_profile:
+            state["profile"][key] = incoming_profile[key]
+    incoming_accounts = raw.get("accounts") or deepcopy(DEFAULT_STATE["accounts"])
+    state["accounts"] = normalize_accounts(incoming_accounts)
     state["transactions"] = raw.get("transactions") or []
+    state["portfolioLogs"] = raw.get("portfolioLogs") or []
     return state
+
+
+def normalize_accounts(accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    defaults = {account["id"]: deepcopy(account) for account in DEFAULT_STATE["accounts"]}
+    normalized = []
+    bank_cash_to_merge = 0
+    for account in accounts:
+        account_id = account.get("id")
+        if account_id == "cash":
+            bank_cash_to_merge += Number(account.get("balance", 0))
+            continue
+        base = defaults.get(account_id, deepcopy(account))
+        merged = {**base, **account}
+        if merged.get("kind") == "cash":
+            merged["kind"] = "bank" if account_id == "bank" else "investment"
+        if merged.get("kind") == "investment":
+            merged["principal"] = Number(merged.get("principal", merged.get("balance", 0)))
+            merged["returns"] = Number(merged.get("returns", 0))
+            merged["balance"] = merged["principal"] + merged["returns"]
+        normalized.append(merged)
+    if "bank" not in {account.get("id") for account in normalized}:
+        normalized.insert(0, deepcopy(defaults["bank"]))
+    for account in normalized:
+        if account.get("id") == "bank":
+            account["balance"] = Number(account.get("balance", 0)) + bank_cash_to_merge
+    return normalized
+
+
+def Number(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def load_state(username: str) -> dict[str, Any]:

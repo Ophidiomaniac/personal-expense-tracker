@@ -20,8 +20,9 @@
 
       <section class="metrics">
         <article><span>Total Money</span><strong id="totalMoney">--</strong></article>
-        <article><span>Cash / Bank</span><strong id="cashTotal">--</strong></article>
+        <article><span>Bank Balance</span><strong id="bankTotal">--</strong></article>
         <article><span>Invested</span><strong id="investmentTotal">--</strong></article>
+        <article><span>Investment Returns</span><strong id="returnTotal">--</strong></article>
         <article><span>This Month Spend</span><strong id="monthSpend">--</strong></article>
       </section>
 
@@ -35,23 +36,8 @@
             <label>Current balance
               <input id="currentBalance" type="number" min="0" step="100">
             </label>
-            <label>Current invested
-              <input id="currentInvested" type="number" min="0" step="100">
-            </label>
             <label>Monthly salary
               <input id="monthlySalary" type="number" min="0" step="100">
-            </label>
-            <label>Inflation %
-              <input id="inflationRate" type="number" min="0" max="30" step="0.1">
-            </label>
-            <label>Salary increment %
-              <input id="salaryIncrementRate" type="number" min="0" max="80" step="0.1">
-            </label>
-            <label>Expense growth %
-              <input id="expenseGrowthRate" type="number" min="0" max="40" step="0.1">
-            </label>
-            <label>Investment return %
-              <input id="investmentReturnRate" type="number" min="0" max="40" step="0.1">
             </label>
           </div>
 
@@ -90,7 +76,6 @@
             <button class="tab active" data-tab="overview" type="button">Overview</button>
             <button class="tab" data-tab="transactions" type="button">Table</button>
             <button class="tab" data-tab="accounts" type="button">Accounts</button>
-            <button class="tab" data-tab="predictions" type="button">Predictions</button>
           </div>
 
           <section id="overview" class="tab-panel active">
@@ -99,12 +84,6 @@
                 <option value="daily">Daily</option>
                 <option value="weekly">Weekly</option>
                 <option value="monthly" selected>Monthly</option>
-              </select>
-              <select id="chartMetric">
-                <option value="networth">Total money over time</option>
-                <option value="income">Income over time</option>
-                <option value="expense">Spend over time</option>
-                <option value="investment">Investment over time</option>
               </select>
             </div>
             <div class="chart-box">
@@ -151,27 +130,71 @@
               <button id="saveAccounts" class="button primary" type="button">Save balances</button>
             </div>
             <div id="accountList" class="account-list"></div>
-          </section>
 
-          <section id="predictions" class="tab-panel">
-            <div class="section-title">
-              <h2>Future Stats</h2>
-              <p class="muted">Uses current monthly averages, salary growth, expense growth, inflation, and investment return.</p>
+            <div class="portfolio-tools">
+              <article class="tool-card">
+                <h2>Log Current Return</h2>
+                <form id="returnForm" class="form-grid">
+                  <label>Date
+                    <input id="returnDate" type="date" required>
+                  </label>
+                  <label>Account
+                    <select id="returnAccount">
+                      <option value="mutual_funds">Mutual funds</option>
+                      <option value="stocks_index">Stocks / Index</option>
+                    </select>
+                  </label>
+                  <label>Current profit / loss
+                    <input id="returnAmount" type="number" step="100" required>
+                  </label>
+                  <label>Note
+                    <input id="returnNote" type="text" maxlength="120">
+                  </label>
+                  <button class="button primary" type="submit">Save return</button>
+                </form>
+              </article>
+
+              <article class="tool-card">
+                <h2>Sell Stocks / Gold ETF</h2>
+                <form id="sellForm" class="form-grid">
+                  <label>Date
+                    <input id="sellDate" type="date" required>
+                  </label>
+                  <label>Account
+                    <select id="sellAccount">
+                      <option value="stocks_index">Stocks / Index</option>
+                    </select>
+                  </label>
+                  <label>Sale amount received
+                    <input id="sellAmount" type="number" min="1" step="100" required>
+                  </label>
+                  <label>Booked profit / loss
+                    <input id="sellProfit" type="number" step="100" required>
+                  </label>
+                  <label>Note
+                    <input id="sellNote" type="text" maxlength="120">
+                  </label>
+                  <button class="button primary" type="submit">Log sale</button>
+                </form>
+              </article>
+            </div>
+
+            <div class="section-title push">
+              <h2>Return / Sale Logs</h2>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Period</th>
-                    <th>Monthly income</th>
-                    <th>Monthly expense</th>
-                    <th>Monthly investment</th>
-                    <th>Cash</th>
-                    <th>Invested</th>
-                    <th>Total money</th>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th>Account</th>
+                    <th>Amount</th>
+                    <th>Profit / loss</th>
+                    <th>Note</th>
                   </tr>
                 </thead>
-                <tbody id="predictionRows"></tbody>
+                <tbody id="portfolioLogRows"></tbody>
               </table>
             </div>
           </section>
