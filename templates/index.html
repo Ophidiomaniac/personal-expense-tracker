@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Money Tracker</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Money Tracker</p>
+          <h1>Daily Money Dashboard</h1>
+        </div>
+        <form action="{{ url_for('logout') }}" method="post">
+          <button class="button secondary" type="submit">Logout {{ username }}</button>
+        </form>
+      </header>
+
+      <section class="metrics">
+        <article><span>Total Money</span><strong id="totalMoney">--</strong></article>
+        <article><span>Cash / Bank</span><strong id="cashTotal">--</strong></article>
+        <article><span>Invested</span><strong id="investmentTotal">--</strong></article>
+        <article><span>This Month Spend</span><strong id="monthSpend">--</strong></article>
+      </section>
+
+      <section class="layout">
+        <aside class="panel">
+          <div class="section-title">
+            <h2>Setup</h2>
+            <button id="saveProfile" class="button primary" type="button">Save</button>
+          </div>
+          <div class="form-grid">
+            <label>Current balance
+              <input id="currentBalance" type="number" min="0" step="100">
+            </label>
+            <label>Current invested
+              <input id="currentInvested" type="number" min="0" step="100">
+            </label>
+            <label>Monthly salary
+              <input id="monthlySalary" type="number" min="0" step="100">
+            </label>
+            <label>Inflation %
+              <input id="inflationRate" type="number" min="0" max="30" step="0.1">
+            </label>
+            <label>Salary increment %
+              <input id="salaryIncrementRate" type="number" min="0" max="80" step="0.1">
+            </label>
+            <label>Expense growth %
+              <input id="expenseGrowthRate" type="number" min="0" max="40" step="0.1">
+            </label>
+            <label>Investment return %
+              <input id="investmentReturnRate" type="number" min="0" max="40" step="0.1">
+            </label>
+          </div>
+
+          <div class="section-title push">
+            <h2>Add Log</h2>
+          </div>
+          <form id="transactionForm" class="stack">
+            <label>Date
+              <input id="txDate" type="date" required>
+            </label>
+            <label>Type
+              <select id="txType">
+                <option value="expense">Expense</option>
+                <option value="income">Income</option>
+                <option value="investment">Investment</option>
+              </select>
+            </label>
+            <label>Category
+              <select id="txCategory"></select>
+            </label>
+            <label>Account
+              <select id="txAccount"></select>
+            </label>
+            <label>Amount
+              <input id="txAmount" type="number" min="1" step="1" required>
+            </label>
+            <label>Note
+              <input id="txNote" type="text" maxlength="120">
+            </label>
+            <button class="button primary" type="submit">Add entry</button>
+          </form>
+        </aside>
+
+        <section class="content">
+          <div class="tabs">
+            <button class="tab active" data-tab="overview" type="button">Overview</button>
+            <button class="tab" data-tab="transactions" type="button">Table</button>
+            <button class="tab" data-tab="accounts" type="button">Accounts</button>
+            <button class="tab" data-tab="predictions" type="button">Predictions</button>
+          </div>
+
+          <section id="overview" class="tab-panel active">
+            <div class="toolbar">
+              <select id="rangeMode">
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly" selected>Monthly</option>
+              </select>
+              <select id="chartMetric">
+                <option value="networth">Total money over time</option>
+                <option value="income">Income over time</option>
+                <option value="expense">Spend over time</option>
+                <option value="investment">Investment over time</option>
+              </select>
+            </div>
+            <div class="chart-box">
+              <canvas id="mainChart" width="900" height="360"></canvas>
+            </div>
+            <div class="split">
+              <div class="chart-box">
+                <h2>Expense Distribution</h2>
+                <canvas id="expenseChart" width="420" height="260"></canvas>
+              </div>
+              <div class="chart-box">
+                <h2>Investment Distribution</h2>
+                <canvas id="investmentChart" width="420" height="260"></canvas>
+              </div>
+            </div>
+          </section>
+
+          <section id="transactions" class="tab-panel">
+            <div class="section-title">
+              <h2>Transactions</h2>
+              <button id="exportJson" class="button secondary" type="button">Export JSON</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th>Category</th>
+                    <th>Account</th>
+                    <th>Amount</th>
+                    <th>Note</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="transactionRows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="accounts" class="tab-panel">
+            <div class="section-title">
+              <h2>Accounts</h2>
+              <button id="saveAccounts" class="button primary" type="button">Save balances</button>
+            </div>
+            <div id="accountList" class="account-list"></div>
+          </section>
+
+          <section id="predictions" class="tab-panel">
+            <div class="section-title">
+              <h2>Future Stats</h2>
+              <p class="muted">Uses current monthly averages, salary growth, expense growth, inflation, and investment return.</p>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Period</th>
+                    <th>Monthly income</th>
+                    <th>Monthly expense</th>
+                    <th>Monthly investment</th>
+                    <th>Cash</th>
+                    <th>Invested</th>
+                    <th>Total money</th>
+                  </tr>
+                </thead>
+                <tbody id="predictionRows"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </section>
+    </main>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+  </body>
+</html>
