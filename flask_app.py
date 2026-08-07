@@ -29,7 +29,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "accounts": [
         {"id": "bank", "name": "Bank savings", "kind": "bank", "balance": 0},
         {"id": "sweep", "name": "Sweep", "kind": "investment", "balance": 0, "principal": 0, "returns": 0},
-        {"id": "fd", "name": "FD", "kind": "investment", "balance": 0, "principal": 0, "returns": 0, "maturityDate": "", "matured": False},
+        {"id": "fd", "name": "FD", "kind": "investment", "balance": 0, "principal": 0, "returns": 0},
         {"id": "mutual_funds", "name": "Mutual funds", "kind": "investment", "balance": 0, "principal": 0, "returns": 0},
         {"id": "stocks_index", "name": "Stocks / Index", "kind": "investment", "balance": 0, "principal": 0, "returns": 0},
     ],
