@@ -1,15 +1,10 @@
 const profileFields = [
   "currentBalance",
-  "currentInvested",
   "monthlySalary",
-  "inflationRate",
-  "salaryIncrementRate",
-  "expenseGrowthRate",
-  "investmentReturnRate",
 ];
 
 const categories = {
-  income: ["Salary", "Family", "Gift", "Refund", "Other"],
+  income: ["Salary", "Family", "Gift", "Investment return", "Refund", "Other"],
   expense: ["Rent", "Travel", "Food", "Shopping", "Utilities", "Medical", "Family", "Other"],
   investment: ["Sweep", "FD", "Mutual funds", "Stocks / Index", "Gold", "Other"],
 };
@@ -41,11 +36,11 @@ let state = {
   profile: {},
   accounts: [],
   transactions: [],
+  portfolioLogs: [],
 };
 
 let mainChartState = {
   rows: [],
-  metric: "networth",
   points: [],
   hoverIndex: null,
 };
@@ -75,6 +70,8 @@ async function loadState() {
     return;
   }
   state = await response.json();
+  normalizeClientState();
+  if (applyMaturedFDs()) await saveState();
   renderAll();
 }
 
@@ -94,18 +91,36 @@ function accountName(id) {
   return accountById(id)?.name || id;
 }
 
-function cashAccounts() {
-  return state.accounts.filter((account) => account.kind === "cash");
-}
-
 function investmentAccounts() {
   return state.accounts.filter((account) => account.kind === "investment");
 }
 
+function bankAccount() {
+  return accountById("bank");
+}
+
 function totals() {
-  const cash = cashAccounts().reduce((sum, account) => sum + Number(account.balance || 0), 0);
+  const bank = Number(bankAccount()?.balance || 0);
   const invested = investmentAccounts().reduce((sum, account) => sum + Number(account.balance || 0), 0);
-  return { cash, invested, total: cash + invested };
+  const returns = investmentAccounts().reduce((sum, account) => sum + Number(account.returns || 0), 0);
+  return { bank, invested, returns, total: bank + invested };
+}
+
+function syncInvestmentBalance(account) {
+  if (account.kind !== "investment") return;
+  account.principal = Number(account.principal ?? account.balance ?? 0);
+  account.returns = Number(account.returns || 0);
+  account.returns = Math.max(account.returns, -account.principal);
+  account.balance = account.principal + account.returns;
+}
+
+function normalizeClientState() {
+  state.accounts = (state.accounts || []).filter((account) => account.id !== "cash");
+  state.accounts.forEach((account) => {
+    if (account.kind === "cash") account.kind = account.id === "bank" ? "bank" : "investment";
+    syncInvestmentBalance(account);
+  });
+  state.portfolioLogs = state.portfolioLogs || [];
 }
 
 function applyTransactionToAccounts(tx, direction = 1) {
@@ -115,20 +130,16 @@ function applyTransactionToAccounts(tx, direction = 1) {
   if (tx.type === "income") account.balance = Number(account.balance || 0) + amount;
   if (tx.type === "expense") account.balance = Number(account.balance || 0) - amount;
   if (tx.type === "investment") {
-    account.balance = Number(account.balance || 0) + amount;
-    const bank = accountById("bank");
+    account.principal = Number(account.principal || 0) + amount;
+    syncInvestmentBalance(account);
+    const bank = bankAccount();
     if (bank) bank.balance = Number(bank.balance || 0) - amount;
   }
 }
 
 function syncProfileFromAccountSetup() {
-  const bank = accountById("bank");
-  const mf = accountById("mutual_funds");
+  const bank = bankAccount();
   if (bank) bank.balance = Number(state.profile.currentBalance || 0);
-  if (mf && Number(state.profile.currentInvested || 0) > 0) {
-    const currentInvestmentTotal = investmentAccounts().reduce((sum, account) => sum + Number(account.balance || 0), 0);
-    if (currentInvestmentTotal === 0) mf.balance = Number(state.profile.currentInvested || 0);
-  }
 }
 
 function renderProfile() {
@@ -145,8 +156,9 @@ function renderMetrics() {
     .reduce((sum, tx) => sum + Number(tx.amount), 0);
 
   document.getElementById("totalMoney").textContent = formatMoney(currentTotals.total);
-  document.getElementById("cashTotal").textContent = formatMoney(currentTotals.cash);
+  document.getElementById("bankTotal").textContent = formatMoney(currentTotals.bank);
   document.getElementById("investmentTotal").textContent = formatMoney(currentTotals.invested);
+  document.getElementById("returnTotal").textContent = formatMoney(currentTotals.returns);
   document.getElementById("monthSpend").textContent = formatMoney(monthSpend);
 }
 
@@ -156,7 +168,7 @@ function renderTransactionForm() {
   const accountSelect = document.getElementById("txAccount");
   categorySelect.innerHTML = categories[type].map((category) => `<option value="${category}">${category}</option>`).join("");
 
-  const accounts = type === "investment" ? investmentAccounts() : state.accounts;
+  const accounts = type === "investment" ? investmentAccounts() : state.accounts.filter((account) => account.id === "bank");
   accountSelect.innerHTML = accounts.map((account) => `<option value="${account.id}">${account.name}</option>`).join("");
 }
 
@@ -183,12 +195,122 @@ function renderAccounts() {
   const list = document.getElementById("accountList");
   list.innerHTML = state.accounts.map((account) => `
     <article class="account-card">
-      <label>${account.name}
-        <input data-account-balance="${account.id}" type="number" step="100" value="${Number(account.balance || 0)}">
-      </label>
-      <p class="muted">${account.kind}</p>
+      <h3>${account.name}</h3>
+      ${account.kind === "investment" ? `
+        <label>Invested principal
+          <input data-account-principal="${account.id}" type="number" step="100" value="${Number(account.principal || 0)}">
+        </label>
+        <label>Current profit / loss
+          <input data-account-returns="${account.id}" type="number" step="100" value="${Number(account.returns || 0)}">
+        </label>
+        ${account.id === "fd" ? `
+          <label>Maturity date
+            <input data-account-maturity="${account.id}" type="date" value="${account.maturityDate || ""}">
+          </label>
+        ` : ""}
+        <p class="muted">Current value ${formatMoney(account.balance || 0)}</p>
+      ` : `
+        <label>Balance
+          <input data-account-balance="${account.id}" type="number" step="100" value="${Number(account.balance || 0)}">
+        </label>
+        <p class="muted">Bank account</p>
+      `}
     </article>
   `).join("");
+}
+
+function renderPortfolioLogs() {
+  const tbody = document.getElementById("portfolioLogRows");
+  const rows = (state.portfolioLogs || [])
+    .slice()
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((log) => `
+      <tr>
+        <td>${log.date}</td>
+        <td>${log.type === "return" ? "Current return" : log.type === "sale" ? "Sale" : "FD maturity"}</td>
+        <td>${accountName(log.account)}</td>
+        <td>${formatMoney(log.amount)}</td>
+        <td>${formatMoney(log.profit || 0)}</td>
+        <td>${log.note || ""}</td>
+      </tr>
+    `);
+  tbody.innerHTML = rows.join("") || `<tr><td colspan="6">No return or sale logs yet.</td></tr>`;
+}
+
+function applyMaturedFDs() {
+  const fd = accountById("fd");
+  const bank = bankAccount();
+  if (!fd || !bank || !fd.maturityDate || fd.matured) return false;
+  if (fd.maturityDate > today()) return false;
+  const maturityAmount = Number(fd.balance || 0);
+  if (maturityAmount <= 0) return false;
+  bank.balance = Number(bank.balance || 0) + maturityAmount;
+  fd.principal = 0;
+  fd.returns = 0;
+  fd.balance = 0;
+  fd.matured = true;
+  state.portfolioLogs.push({
+    id: uid(),
+    date: today(),
+    type: "fd_maturity",
+    account: "fd",
+    amount: maturityAmount,
+    profit: 0,
+    note: "FD matured and moved to bank",
+  });
+  return true;
+}
+
+function logCurrentReturn(event) {
+  event.preventDefault();
+  const account = accountById(document.getElementById("returnAccount").value);
+  if (!account) return;
+  const currentReturn = Number(document.getElementById("returnAmount").value || 0);
+  account.returns = currentReturn;
+  syncInvestmentBalance(account);
+  state.portfolioLogs.push({
+    id: uid(),
+    date: document.getElementById("returnDate").value,
+    type: "return",
+    account: account.id,
+    amount: account.balance,
+    profit: currentReturn,
+    note: document.getElementById("returnNote").value.trim(),
+  });
+  saveState().then(() => {
+    event.target.reset();
+    document.getElementById("returnDate").value = today();
+    renderAll();
+  });
+}
+
+function logStockSale(event) {
+  event.preventDefault();
+  const account = accountById(document.getElementById("sellAccount").value);
+  const bank = bankAccount();
+  if (!account || !bank) return;
+  const saleAmount = Number(document.getElementById("sellAmount").value || 0);
+  const bookedProfit = Number(document.getElementById("sellProfit").value || 0);
+  const principalReduction = saleAmount - bookedProfit;
+  account.principal = Math.max(0, Number(account.principal || 0) - principalReduction);
+  account.returns = Number(account.returns || 0) - bookedProfit;
+  if (Math.abs(account.returns) < 1) account.returns = 0;
+  syncInvestmentBalance(account);
+  bank.balance = Number(bank.balance || 0) + saleAmount;
+  state.portfolioLogs.push({
+    id: uid(),
+    date: document.getElementById("sellDate").value,
+    type: "sale",
+    account: account.id,
+    amount: saleAmount,
+    profit: bookedProfit,
+    note: document.getElementById("sellNote").value.trim(),
+  });
+  saveState().then(() => {
+    event.target.reset();
+    document.getElementById("sellDate").value = today();
+    renderAll();
+  });
 }
 
 function bucketKey(date, mode) {
@@ -236,36 +358,31 @@ function categoryTotals(type) {
   return Array.from(data.entries()).map(([label, value]) => ({ label, value }));
 }
 
-function metricLabel(metric) {
-  if (metric === "networth") return "Total money";
-  if (metric === "income") return "Income";
-  if (metric === "expense") return "Spend";
-  if (metric === "investment") return "Investment";
-  return metric;
-}
+const chartSeries = [
+  { key: "networth", label: "Total money", color: chartPalette.networth },
+  { key: "income", label: "Income", color: chartPalette.income },
+  { key: "expense", label: "Spend", color: chartPalette.expense },
+  { key: "investment", label: "Investment", color: chartPalette.investment },
+];
 
-function metricColor(metric) {
-  return chartPalette[metric] || chartPalette.networth;
-}
-
-function drawLineChart(canvas, rows, metric, hoverIndex = null) {
+function drawLineChart(canvas, rows, hoverIndex = null) {
   const ctx = canvas.getContext("2d");
   const width = canvas.width;
   const height = canvas.height;
-  const pad = { top: 20, right: 24, bottom: 44, left: 74 };
+  const pad = { top: 36, right: 24, bottom: 44, left: 74 };
   ctx.clearRect(0, 0, width, height);
   ctx.font = "13px system-ui";
   ctx.fillStyle = chartPalette.axisText;
 
-  const values = rows.map((row) => row[metric]);
+  const values = rows.flatMap((row) => chartSeries.map((series) => row[series.key]));
   const max = Math.max(...values, 1) * 1.12;
   const x = (i) => pad.left + (i / Math.max(rows.length - 1, 1)) * (width - pad.left - pad.right);
   const y = (value) => height - pad.bottom - (value / max) * (height - pad.top - pad.bottom);
   const points = rows.map((row, index) => ({
     x: x(index),
-    y: y(row[metric]),
+    y: y(row.networth),
     label: row.label,
-    value: row[metric],
+    values: Object.fromEntries(chartSeries.map((series) => [series.key, row[series.key]])),
   }));
 
   ctx.strokeStyle = chartPalette.grid;
@@ -279,16 +396,20 @@ function drawLineChart(canvas, rows, metric, hoverIndex = null) {
     ctx.fillText(formatMoney((max / 4) * i), 8, yy + 4);
   }
 
-  ctx.strokeStyle = metricColor(metric);
-  ctx.lineWidth = 3.5;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.beginPath();
-  points.forEach((point, index) => {
-    if (index === 0) ctx.moveTo(point.x, point.y);
-    else ctx.lineTo(point.x, point.y);
+  chartSeries.forEach((series) => {
+    ctx.strokeStyle = series.color;
+    ctx.lineWidth = series.key === "networth" ? 3.5 : 2.7;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    rows.forEach((row, index) => {
+      const xx = x(index);
+      const yy = y(row[series.key]);
+      if (index === 0) ctx.moveTo(xx, yy);
+      else ctx.lineTo(xx, yy);
+    });
+    ctx.stroke();
   });
-  ctx.stroke();
 
   rows.forEach((row, index) => {
     if (index % Math.ceil(rows.length / 6 || 1) === 0 || index === rows.length - 1) {
@@ -298,34 +419,54 @@ function drawLineChart(canvas, rows, metric, hoverIndex = null) {
   });
 
   if (hoverIndex !== null && points[hoverIndex]) {
-    drawChartTooltip(ctx, width, points[hoverIndex], metric);
+    drawChartTooltip(ctx, width, points[hoverIndex], y);
   }
+
+  drawChartLegend(ctx);
 
   return points;
 }
 
-function drawChartTooltip(ctx, width, point, metric) {
+function drawChartLegend(ctx) {
+  ctx.font = "12px system-ui";
+  let x = 78;
+  chartSeries.forEach((series) => {
+    ctx.fillStyle = series.color;
+    ctx.fillRect(x, 14, 10, 10);
+    ctx.fillStyle = chartPalette.axisText;
+    ctx.fillText(series.label, x + 16, 24);
+    x += ctx.measureText(series.label).width + 42;
+  });
+}
+
+function drawChartTooltip(ctx, width, point, y) {
   const title = point.label;
-  const value = `${metricLabel(metric)}: ${formatMoney(point.value)}`;
+  const lines = chartSeries.map((series) => ({
+    label: series.label,
+    color: series.color,
+    value: point.values[series.key],
+  }));
   ctx.save();
   ctx.strokeStyle = chartPalette.guide;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(point.x, 20);
+  ctx.moveTo(point.x, 36);
   ctx.lineTo(point.x, 316);
   ctx.stroke();
 
-  ctx.fillStyle = metricColor(metric);
-  ctx.beginPath();
-  ctx.arc(point.x, point.y, 5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  lines.forEach((line) => {
+    ctx.fillStyle = line.color;
+    ctx.beginPath();
+    ctx.arc(point.x, y(line.value), 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
 
   ctx.font = "12px system-ui";
-  const tooltipWidth = Math.max(ctx.measureText(title).width, ctx.measureText(value).width) + 22;
-  const tooltipHeight = 48;
+  const tooltipWidth = Math.max(...[title, ...lines.map((line) => `${line.label}: ${formatMoney(line.value)}`)].map((text) => ctx.measureText(text).width)) + 28;
+  const tooltipHeight = 28 + lines.length * 18;
   const tooltipX = Math.min(Math.max(10, point.x + 12), width - tooltipWidth - 10);
   const tooltipY = Math.max(12, point.y - tooltipHeight - 12);
   ctx.fillStyle = "rgba(23, 33, 29, 0.94)";
@@ -333,7 +474,13 @@ function drawChartTooltip(ctx, width, point, metric) {
   ctx.fill();
   ctx.fillStyle = "#ffffff";
   ctx.fillText(title, tooltipX + 11, tooltipY + 19);
-  ctx.fillText(value, tooltipX + 11, tooltipY + 37);
+  lines.forEach((line, index) => {
+    const lineY = tooltipY + 39 + index * 18;
+    ctx.fillStyle = line.color;
+    ctx.fillRect(tooltipX + 11, lineY - 9, 8, 8);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(`${line.label}: ${formatMoney(line.value)}`, tooltipX + 25, lineY);
+  });
   ctx.restore();
 }
 
@@ -403,56 +550,12 @@ function fitCanvasText(ctx, text, maxWidth) {
 
 function renderCharts() {
   const mode = document.getElementById("rangeMode").value;
-  const metric = document.getElementById("chartMetric").value;
   const rows = groupedSeries(mode);
   mainChartState.rows = rows;
-  mainChartState.metric = metric;
   mainChartState.hoverIndex = null;
-  mainChartState.points = drawLineChart(document.getElementById("mainChart"), rows, metric);
+  mainChartState.points = drawLineChart(document.getElementById("mainChart"), rows);
   drawDonut(document.getElementById("expenseChart"), categoryTotals("expense"));
   drawDonut(document.getElementById("investmentChart"), categoryTotals("investment"));
-}
-
-function monthlyAverage(type) {
-  const matching = state.transactions.filter((tx) => tx.type === type);
-  if (!matching.length) return type === "income" ? Number(state.profile.monthlySalary || 0) : 0;
-  const months = new Set(matching.map((tx) => tx.date.slice(0, 7)));
-  return matching.reduce((sum, tx) => sum + Number(tx.amount), 0) / Math.max(months.size, 1);
-}
-
-function renderPredictions() {
-  const tbody = document.getElementById("predictionRows");
-  const periods = [1, 3, 5, 10];
-  const currentTotals = totals();
-  const baseIncome = Math.max(Number(state.profile.monthlySalary || 0), monthlyAverage("income"));
-  const baseExpense = monthlyAverage("expense");
-  const baseInvestment = monthlyAverage("investment");
-  const salaryGrowth = Number(state.profile.salaryIncrementRate || 0) / 100;
-  const expenseGrowth = Number(state.profile.expenseGrowthRate || state.profile.inflationRate || 0) / 100;
-  const returnRate = Number(state.profile.investmentReturnRate || 0) / 100;
-
-  tbody.innerHTML = periods.map((years) => {
-    const monthlyIncome = baseIncome * Math.pow(1 + salaryGrowth, years);
-    const monthlyExpense = baseExpense * Math.pow(1 + expenseGrowth, years);
-    const monthlyInvestment = baseInvestment * Math.pow(1 + salaryGrowth, years);
-    let cash = currentTotals.cash;
-    let invested = currentTotals.invested;
-    for (let i = 0; i < years; i += 1) {
-      cash += (monthlyIncome - monthlyExpense - monthlyInvestment) * 12;
-      invested = invested * (1 + returnRate) + monthlyInvestment * 12;
-    }
-    return `
-      <tr>
-        <td>${years} year${years > 1 ? "s" : ""}</td>
-        <td>${formatMoney(monthlyIncome)}</td>
-        <td>${formatMoney(monthlyExpense)}</td>
-        <td>${formatMoney(monthlyInvestment)}</td>
-        <td>${formatMoney(cash)}</td>
-        <td>${formatMoney(invested)}</td>
-        <td>${formatMoney(cash + invested)}</td>
-      </tr>
-    `;
-  }).join("");
 }
 
 function renderAll() {
@@ -462,7 +565,7 @@ function renderAll() {
   renderTransactions();
   renderAccounts();
   renderCharts();
-  renderPredictions();
+  renderPortfolioLogs();
 }
 
 function switchTab(tabName) {
@@ -495,16 +598,16 @@ function redrawMainChartWithHover(hoverIndex) {
   mainChartState.points = drawLineChart(
     canvas,
     mainChartState.rows,
-    mainChartState.metric,
     hoverIndex
   );
 }
 
 function bindEvents() {
   document.getElementById("txDate").value = today();
+  document.getElementById("returnDate").value = today();
+  document.getElementById("sellDate").value = today();
   document.getElementById("txType").addEventListener("change", renderTransactionForm);
   document.getElementById("rangeMode").addEventListener("change", renderCharts);
-  document.getElementById("chartMetric").addEventListener("change", renderCharts);
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.addEventListener("click", () => switchTab(tab.dataset.tab));
   });
@@ -540,9 +643,29 @@ function bindEvents() {
       const account = accountById(input.dataset.accountBalance);
       if (account) account.balance = Number(input.value || 0);
     });
+    document.querySelectorAll("[data-account-principal]").forEach((input) => {
+      const account = accountById(input.dataset.accountPrincipal);
+      if (account) account.principal = Number(input.value || 0);
+    });
+    document.querySelectorAll("[data-account-returns]").forEach((input) => {
+      const account = accountById(input.dataset.accountReturns);
+      if (account) account.returns = Number(input.value || 0);
+    });
+    document.querySelectorAll("[data-account-maturity]").forEach((input) => {
+      const account = accountById(input.dataset.accountMaturity);
+      if (account) {
+        account.maturityDate = input.value;
+        account.matured = false;
+      }
+    });
+    state.accounts.forEach(syncInvestmentBalance);
+    applyMaturedFDs();
     await saveState();
     renderAll();
   });
+
+  document.getElementById("returnForm").addEventListener("submit", logCurrentReturn);
+  document.getElementById("sellForm").addEventListener("submit", logStockSale);
 
   document.getElementById("transactionForm").addEventListener("submit", async (event) => {
     event.preventDefault();
