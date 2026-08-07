@@ -74,53 +74,102 @@
         <section class="content">
           <div class="tabs">
             <button class="tab active" data-tab="overview" type="button">Overview</button>
-            <button class="tab" data-tab="transactions" type="button">Table</button>
+            <button class="tab" data-tab="expenses" type="button">Expenses</button>
+            <button class="tab" data-tab="investments" type="button">Investments</button>
             <button class="tab" data-tab="accounts" type="button">Accounts</button>
+            <button class="tab" data-tab="help" type="button">Help</button>
           </div>
 
           <section id="overview" class="tab-panel active">
             <div class="toolbar">
-              <select id="rangeMode">
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly" selected>Monthly</option>
-              </select>
+              <span class="toolbar-label">Daily overview</span>
+              <button class="button secondary compact-button" data-refresh-charts type="button">Refresh</button>
+              <label class="inline-control">Days
+                <input id="pointCount" type="number" min="1" max="24" value="7">
+              </label>
+            </div>
+            <div class="chart-toggles" aria-label="Chart line toggles">
+              <label><input class="series-toggle" type="checkbox" value="networth" checked> Total money</label>
+              <label><input class="series-toggle" type="checkbox" value="bank" checked> Bank balance</label>
+              <label><input class="series-toggle" type="checkbox" value="income" checked> Income</label>
+              <label><input class="series-toggle" type="checkbox" value="expense" checked> Expense</label>
+              <label><input class="series-toggle" type="checkbox" value="investment" checked> Investment</label>
             </div>
             <div class="chart-box">
               <canvas id="mainChart" width="900" height="360"></canvas>
             </div>
             <div class="split">
               <div class="chart-box">
-                <h2>Expense Distribution</h2>
+                <h2>This Month Expense Distribution</h2>
                 <canvas id="expenseChart" width="420" height="260"></canvas>
               </div>
               <div class="chart-box">
-                <h2>Investment Distribution</h2>
+                <h2>This Month Investment Distribution</h2>
                 <canvas id="investmentChart" width="420" height="260"></canvas>
               </div>
             </div>
           </section>
 
-          <section id="transactions" class="tab-panel">
+          <section id="expenses" class="tab-panel">
             <div class="section-title">
-              <h2>Transactions</h2>
-              <button id="exportJson" class="button secondary" type="button">Export JSON</button>
+              <h2>Expenses</h2>
+              <strong id="expenseTabMonthSpend" class="mini-metric">--</strong>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Type</th>
-                    <th>Category</th>
-                    <th>Account</th>
-                    <th>Amount</th>
-                    <th>Note</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody id="transactionRows"></tbody>
-              </table>
+            <div class="toolbar">
+              <select id="expenseRangeMode">
+                <option value="daily" selected>Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+              <select id="expenseChartMode">
+                <option value="separate" selected>Separate</option>
+                <option value="cumulative">Cumulative</option>
+              </select>
+              <button class="button secondary compact-button" data-refresh-charts type="button">Refresh</button>
+              <label class="inline-control">Points
+                <input id="expensePointCount" type="number" min="1" max="24" value="7">
+              </label>
+            </div>
+            <div class="chart-box">
+              <div id="expenseTrendText" class="insight-line">--</div>
+              <canvas id="expenseTrendChart" width="900" height="320"></canvas>
+            </div>
+            <div class="chart-box returns-chart">
+              <h2>Expense Distribution For Selected Range</h2>
+              <canvas id="expenseRangeChart" width="900" height="300"></canvas>
+            </div>
+          </section>
+
+          <section id="investments" class="tab-panel">
+            <div class="toolbar">
+              <select id="investmentRangeMode">
+                <option value="daily" selected>Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+              <button class="button secondary compact-button" data-refresh-charts type="button">Refresh</button>
+              <label class="inline-control">Points
+                <input id="investmentPointCount" type="number" min="1" max="24" value="7">
+              </label>
+            </div>
+            <div class="chart-toggles" aria-label="Investment account toggles">
+              <label><input class="investment-toggle" type="checkbox" value="sweep" checked> Sweep</label>
+              <label><input class="investment-toggle" type="checkbox" value="fd" checked> FD</label>
+              <label><input class="investment-toggle" type="checkbox" value="mutual_funds" checked> Mutual funds</label>
+              <label><input class="investment-toggle" type="checkbox" value="stocks_index" checked> Stocks + Gold</label>
+            </div>
+            <div id="investmentReturnCards" class="return-card-grid"></div>
+            <div class="chart-box returns-chart">
+              <div class="section-title">
+                <h2>Investment Value</h2>
+              </div>
+              <canvas id="returnChart" width="900" height="320"></canvas>
+            </div>
+            <div class="chart-box returns-chart">
+              <h2>Investment Distribution For Selected Range</h2>
+              <canvas id="investmentRangeChart" width="900" height="300"></canvas>
             </div>
           </section>
 
@@ -177,6 +226,52 @@
                   <button class="button primary" type="submit">Log sale</button>
                 </form>
               </article>
+
+              <article class="tool-card">
+                <h2>Sweep / FD Maturity</h2>
+                <form id="maturityForm" class="form-grid">
+                  <label>Date
+                    <input id="maturityDate" type="date" required>
+                  </label>
+                  <label>Account
+                    <select id="maturityAccount">
+                      <option value="sweep">Sweep</option>
+                      <option value="fd">FD</option>
+                    </select>
+                  </label>
+                  <label>Invested amount matured
+                    <input id="maturityPrincipal" type="number" min="1" step="100" required>
+                  </label>
+                  <label>Return received
+                    <input id="maturityReturn" type="number" min="0" step="100" required>
+                  </label>
+                  <label>Note
+                    <input id="maturityNote" type="text" maxlength="120">
+                  </label>
+                  <button class="button primary" type="submit">Log maturity</button>
+                </form>
+              </article>
+
+              <article class="tool-card">
+                <h2>FD Monthly Payout</h2>
+                <form id="fdPayoutForm" class="form-grid">
+                  <label>Date
+                    <input id="fdPayoutDate" type="date" required>
+                  </label>
+                  <label>Account
+                    <select id="fdPayoutAccount">
+                      <option value="fd">FD</option>
+                    </select>
+                  </label>
+                  <label>Payout received
+                    <input id="fdPayoutAmount" type="number" min="1" step="100" required>
+                  </label>
+                  <label>Note
+                    <input id="fdPayoutNote" type="text" maxlength="120">
+                  </label>
+                  <button class="button primary" type="submit">Log payout</button>
+                </form>
+              </article>
             </div>
 
             <div class="section-title push">
@@ -196,6 +291,59 @@
                 </thead>
                 <tbody id="portfolioLogRows"></tbody>
               </table>
+            </div>
+          </section>
+
+          <section id="help" class="tab-panel">
+            <div class="section-title">
+              <h2>How To Use This Tracker</h2>
+              <button id="exportJson" class="button secondary" type="button">Export JSON</button>
+            </div>
+            <div class="help-grid">
+              <article class="help-card">
+                <h3>Normal Expenses</h3>
+                <p>Use Type <strong>Expense</strong>. Pick categories like Rent, Food, Travel, Shopping, Utilities, Medical, Family, or Other. The app deducts the amount from Bank Balance and increases cumulative Expense on the graph.</p>
+                <p><strong>Example:</strong> Rent of ₹25,000. Log Expense, Rent, Bank savings, ₹25,000. Dashboard: Bank decreases by ₹25,000, Total Money decreases by ₹25,000, This Month Spend increases by ₹25,000.</p>
+              </article>
+              <article class="help-card">
+                <h3>Income</h3>
+                <p>Use Type <strong>Income</strong> for salary, family money, gifts, refunds, and money that directly reaches your bank. The app adds the amount to Bank Balance and cumulative Income.</p>
+                <p><strong>Example:</strong> Salary ₹2,45,200. Log Income, Salary, Bank savings, ₹2,45,200. Dashboard: Bank and Total Money both increase by ₹2,45,200.</p>
+              </article>
+              <article class="help-card">
+                <h3>Interest, Dividends, Booked Returns</h3>
+                <p>Use Type <strong>Income</strong> and Category <strong>Investment return</strong> for FD interest, sweep interest, dividends, or any booked return that directly reaches bank.</p>
+                <p><strong>Example:</strong> FD interest ₹1,850 credited to bank. Log Income, Investment return, Bank savings, ₹1,850. Dashboard: Bank increases, Income graph rises, investment principal does not change.</p>
+              </article>
+              <article class="help-card">
+                <h3>New Investments</h3>
+                <p>Use Type <strong>Investment</strong> when money moves from Bank into Sweep, FD, Mutual funds, Stocks / Index, or Gold. The app deducts Bank and increases that investment account's principal. Total Money does not increase just because you invested; it only moved location.</p>
+                <p><strong>Example:</strong> Nifty SIP ₹12,000. Log Investment, Mutual funds, Mutual funds, ₹12,000. Dashboard: Bank decreases by ₹12,000, Invested increases by ₹12,000, Total Money stays the same.</p>
+              </article>
+              <article class="help-card">
+                <h3>MF / Stock Unbooked Returns</h3>
+                <p>Use <strong>Log Current Return</strong> in Accounts. This is the total current profit/loss shown by your MF app or broker, not the change since last time. It updates market value without moving money to bank.</p>
+                <p><strong>Example:</strong> MF principal ₹13,90,982 and app shows gain ₹1,20,000. Log Mutual funds, Current profit/loss ₹1,20,000. Dashboard: Investment Returns increases to ₹1,20,000 and Total Money rises because portfolio market value rose.</p>
+              </article>
+              <article class="help-card">
+                <h3>Stocks / Gold ETF Sale</h3>
+                <p>Use <strong>Sell Stocks / Gold ETF</strong>. Sale amount received is the final amount credited to bank. Booked profit/loss is how much of that sale is gain or loss. The app reduces stock principal and current returns, then adds sale proceeds to Bank.</p>
+                <p><strong>Example:</strong> Bought for ₹80,000, sold for ₹1,00,000. Sale amount ₹1,00,000, booked profit ₹20,000. Bank rises by ₹1,00,000, stock principal drops by ₹80,000, stock returns drop by ₹20,000.</p>
+              </article>
+              <article class="help-card">
+                <h3>Sweep / FD Maturity</h3>
+                <p>Use <strong>Sweep / FD Maturity</strong> when one deposit matures. Enter the invested amount that matured and the return received. The app reduces Sweep/FD principal, adds principal plus return to Bank, and records the return as Investment return income. This return is booked/realized, unlike MF or stock profit/loss.</p>
+                <p><strong>Example:</strong> FD principal ₹1,00,000 matures with ₹6,500 return. Log FD maturity principal ₹1,00,000, return ₹6,500. Dashboard: FD invested drops by ₹1,00,000, Bank rises by ₹1,06,500, Income rises by ₹6,500, and Investment Value shows that ₹6,500 in the return line for FD.</p>
+              </article>
+              <article class="help-card">
+                <h3>FD Monthly Payout</h3>
+                <p>Use <strong>FD Monthly Payout</strong> when interest is credited every month. The app adds the payout to Bank, records it as Investment return income, and adds it to the FD return line without reducing FD principal.</p>
+                <p><strong>Example:</strong> FD interest ₹2,400 paid monthly. Log FD Monthly Payout ₹2,400. Bank rises by ₹2,400, Income rises by ₹2,400, FD principal stays the same, and the investment return graph rises by ₹2,400. When that FD principal matures later, log Sweep / FD Maturity with the principal and return ₹0.</p>
+              </article>
+              <article class="help-card">
+                <h3>Graphs</h3>
+                <p>The main graph is cumulative up to each day/week/month. Use the checkboxes to focus on Total Money, Bank Balance, Income, Expense, or Investment. The Investment Value graph shows principal, profit/loss or booked returns, and final value for all investments or selected accounts.</p>
+              </article>
             </div>
           </section>
         </section>
