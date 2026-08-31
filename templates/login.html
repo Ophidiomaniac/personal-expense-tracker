@@ -21,6 +21,11 @@
         <label>Password
           <input name="password" type="password" autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}" required>
         </label>
+        {% if mode == "register" %}
+          <label>Birthday
+            <input name="birthday" type="date" required>
+          </label>
+        {% endif %}
         <button class="button primary" type="submit">{{ "Create account" if mode == "register" else "Login" }}</button>
       </form>
       {% if mode == "register" %}

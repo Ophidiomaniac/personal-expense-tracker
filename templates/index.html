@@ -7,38 +7,47 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   </head>
   <body>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <main class="shell">
       <header class="topbar">
         <div>
           <p class="eyebrow">Money Tracker</p>
           <h1>Daily Money Dashboard</h1>
         </div>
-        <form action="{{ url_for('logout') }}" method="post">
-          <button class="button secondary" type="submit">Logout {{ username }}</button>
-        </form>
+        <div class="top-actions">
+          <button id="toggleMask" class="button secondary" type="button" aria-pressed="false">Mask</button>
+          <form action="{{ url_for('logout') }}" method="post">
+            <button class="button secondary" type="submit">Logout {{ username }}</button>
+          </form>
+        </div>
       </header>
 
       <section class="metrics">
-        <article><span>Total Money</span><strong id="totalMoney">--</strong></article>
+        <article class="metric-total"><span>Total Money</span><strong id="totalMoney">--</strong></article>
         <article><span>Bank Balance</span><strong id="bankTotal">--</strong></article>
         <article><span>Invested</span><strong id="investmentTotal">--</strong></article>
         <article><span>Investment Returns</span><strong id="returnTotal">--</strong></article>
-        <article><span>This Month Spend</span><strong id="monthSpend">--</strong></article>
+        <article class="metric-spend"><span>Total Spend</span><strong id="totalSpend">--</strong></article>
       </section>
 
       <section class="layout">
         <aside class="panel">
-          <div class="section-title">
-            <h2>Setup</h2>
-            <button id="saveProfile" class="button primary" type="button">Save</button>
-          </div>
-          <div class="form-grid">
-            <label>Current balance
-              <input id="currentBalance" type="number" min="0" step="100">
-            </label>
-            <label>Monthly salary
-              <input id="monthlySalary" type="number" min="0" step="100">
-            </label>
+          <div id="setupPanel">
+            <div class="section-title">
+              <h2>Setup</h2>
+              <button id="saveProfile" class="button primary" type="button">Save</button>
+            </div>
+            <div class="form-grid">
+              <label>Current balance
+                <input id="currentBalance" type="number" min="0" step="any">
+              </label>
+              <label>Monthly salary
+                <input id="monthlySalary" type="number" min="0" step="any">
+              </label>
+              <label>Birthday
+                <input id="birthday" type="date">
+              </label>
+            </div>
           </div>
 
           <div class="section-title push">
@@ -61,53 +70,75 @@
             <label>Account
               <select id="txAccount"></select>
             </label>
+            <label>Bank account
+              <select id="txBankAccount"></select>
+            </label>
             <label>Amount
-              <input id="txAmount" type="number" min="1" step="1" required>
+              <input id="txAmount" type="text" inputmode="decimal" placeholder="400+200+100" required>
             </label>
             <label>Note
               <input id="txNote" type="text" maxlength="120">
             </label>
-            <button class="button primary" type="submit">Add entry</button>
+          <button class="button primary" type="submit">Add entry</button>
+          <p id="transactionAcknowledgement" class="form-feedback" hidden role="status" aria-live="polite"></p>
           </form>
+          <div class="recent-transactions">
+            <div class="section-title">
+              <h2>Recent activity</h2>
+            </div>
+            <div id="recentTransactionRows"></div>
+          </div>
         </aside>
 
         <section class="content">
           <div class="tabs">
             <button class="tab active" data-tab="overview" type="button">Overview</button>
+            <button class="tab" data-tab="accounts" type="button">Accounts</button>
+            <button class="tab" data-tab="banks" type="button">Banks</button>
             <button class="tab" data-tab="expenses" type="button">Expenses</button>
             <button class="tab" data-tab="investments" type="button">Investments</button>
-            <button class="tab" data-tab="accounts" type="button">Accounts</button>
+            <button class="tab" data-tab="sip" type="button">SIP</button>
+            <button class="tab" data-tab="future" type="button">Future</button>
+            <button class="tab" data-tab="salary" type="button">Salary</button>
             <button class="tab" data-tab="help" type="button">Help</button>
           </div>
 
           <section id="overview" class="tab-panel active">
-            <div class="toolbar">
-              <span class="toolbar-label">Daily overview</span>
-              <button class="button secondary compact-button" data-refresh-charts type="button">Refresh</button>
-              <label class="inline-control">Days
-                <input id="pointCount" type="number" min="1" max="24" value="7">
-              </label>
-            </div>
-            <div class="chart-toggles" aria-label="Chart line toggles">
-              <label><input class="series-toggle" type="checkbox" value="networth" checked> Total money</label>
-              <label><input class="series-toggle" type="checkbox" value="bank" checked> Bank balance</label>
-              <label><input class="series-toggle" type="checkbox" value="income" checked> Income</label>
-              <label><input class="series-toggle" type="checkbox" value="expense" checked> Expense</label>
-              <label><input class="series-toggle" type="checkbox" value="investment" checked> Investment</label>
-            </div>
-            <div class="chart-box">
-              <canvas id="mainChart" width="900" height="360"></canvas>
-            </div>
             <div class="split">
               <div class="chart-box">
                 <h2>This Month Expense Distribution</h2>
                 <canvas id="expenseChart" width="420" height="260"></canvas>
+                <p id="overviewExpenseTotal" class="chart-total-bubble"></p>
               </div>
               <div class="chart-box">
                 <h2>This Month Investment Distribution</h2>
                 <canvas id="investmentChart" width="420" height="260"></canvas>
+                <p id="overviewInvestmentTotal" class="chart-total-bubble"></p>
               </div>
             </div>
+            <p class="muted overview-period-note">Overview “This month” runs from the 25th of the previous month to today, then resets to the 25th of the current month.</p>
+            <h2 class="overview-graph-heading">This month</h2>
+            <div class="chart-box line-chart-box">
+              <canvas id="mainChart" width="900" height="360"></canvas>
+            </div>
+            <h2 class="overview-graph-heading">Previous month</h2>
+            <div class="chart-box line-chart-box">
+              <canvas id="previousMonthChart" width="900" height="360"></canvas>
+            </div>
+            <div class="toolbar overview-summary-controls">
+              <span class="toolbar-label">Dashboard summary</span>
+              <label>Periods
+                <input id="overviewPeriodCount" type="number" min="2" max="31" value="4">
+              </label>
+              <label>Summary period
+                <select id="overviewRangeMode">
+                  <option value="weekly" selected>Week</option>
+                  <option value="monthly">Month</option>
+                  <option value="yearly">Year</option>
+                </select>
+              </label>
+            </div>
+            <div id="overviewInsights" class="salary-summary overview-insights"></div>
           </section>
 
           <section id="expenses" class="tab-panel">
@@ -117,69 +148,362 @@
             </div>
             <div class="toolbar">
               <select id="expenseRangeMode">
-                <option value="daily" selected>Daily</option>
+                <option value="daily">Daily</option>
+                <option value="this_month" selected>This month</option>
+                <option value="previous_month">Previous month</option>
                 <option value="weekly">Weekly</option>
                 <option value="monthly">Monthly</option>
                 <option value="yearly">Yearly</option>
+                <option value="custom">Custom</option>
               </select>
+              <div id="expenseCustomRange" class="custom-range" hidden>
+                <label>From <input id="expenseStartDate" type="date"></label>
+                <label>To <input id="expenseEndDate" type="date"></label>
+              </div>
               <select id="expenseChartMode">
                 <option value="separate" selected>Separate</option>
                 <option value="cumulative">Cumulative</option>
               </select>
-              <button class="button secondary compact-button" data-refresh-charts type="button">Refresh</button>
               <label class="inline-control">Points
-                <input id="expensePointCount" type="number" min="1" max="24" value="7">
+                <input id="expensePointCount" type="number" min="2" max="31" value="7">
               </label>
             </div>
-            <div class="chart-box">
-              <div id="expenseTrendText" class="insight-line">--</div>
+            <div class="chart-box line-chart-box">
               <canvas id="expenseTrendChart" width="900" height="320"></canvas>
             </div>
-            <div class="chart-box returns-chart">
-              <h2>Expense Distribution For Selected Range</h2>
-              <canvas id="expenseRangeChart" width="900" height="300"></canvas>
+            <div class="chart-box returns-chart expense-analysis">
+              <div>
+                <h2>Expense Distribution For Selected Range</h2>
+                <canvas id="expenseRangeChart" width="520" height="300"></canvas>
+              </div>
+              <div class="expense-insights">
+                <h2>Spending Summary</h2>
+                <ul id="expenseTrendText"></ul>
+              </div>
+            </div>
+            <div class="chart-box expense-lookup">
+              <div class="section-title">
+                <h2>Expense &amp; Income Lookup</h2>
+                <strong id="expenseLookupCount" class="mini-metric">--</strong>
+              </div>
+              <div class="toolbar lookup-toolbar">
+                <label>Category
+                  <select id="expenseLookupCategory"></select>
+                </label>
+                <label>Type
+                  <select id="expenseLookupType">
+                    <option value="all" selected>All</option>
+                    <option value="expense">Expense</option>
+                    <option value="income">Income</option>
+                  </select>
+                </label>
+                <label>Note contains
+                  <input id="expenseLookupNote" type="text" placeholder="sak">
+                </label>
+                <label>Show
+                  <select id="expenseLookupLimit">
+                    <option value="1">1</option>
+                    <option value="5" selected>5</option>
+                    <option value="10">10</option>
+                    <option value="20">20</option>
+                    <option value="all">All</option>
+                  </select>
+                </label>
+                <label>Sort by
+                  <select id="expenseLookupSort">
+                    <option value="date_desc" selected>Date: newest first</option>
+                    <option value="date_asc">Date: oldest first</option>
+                    <option value="amount_desc">Amount: highest first</option>
+                    <option value="amount_asc">Amount: lowest first</option>
+                  </select>
+                </label>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Category</th>
+                      <th>Amount</th>
+                      <th>Type</th>
+                      <th>Note</th>
+                    </tr>
+                  </thead>
+                  <tbody id="expenseLookupRows"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <section id="sip" class="tab-panel">
+            <div class="section-title">
+              <h2>Systematic Investment Plans</h2>
+              <strong id="sipPendingMetric" class="mini-metric">--</strong>
+            </div>
+            <div class="chart-box">
+              <div class="section-title">
+                <h2>Waiting For Approval</h2>
+              </div>
+              <p class="muted">Enter the actual amount allotted as units before approving. The gross SIP amount is already deducted from Bank; any difference is recorded as an Other expense named Investment GST.</p>
+              <div class="table-wrap">
+                <table class="sip-pending-table">
+                  <thead>
+                    <tr>
+                      <th>Due date</th>
+                      <th>Label</th>
+                      <th>Category</th>
+                      <th>Gross amount</th>
+                      <th>Allocated amount</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sipPendingRows"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="chart-box">
+              <div class="section-title">
+                <h2>Add New SIP</h2>
+              </div>
+              <p class="muted">Use Mutual funds for normal funds only. Use Ultra Short Fund separately; the app still rolls Ultra Short into total MF accounting behind the scenes.</p>
+              <form id="sipForm" class="form-grid">
+                <label>Category
+                  <select id="sipAccount">
+                    <option value="mutual_funds">Mutual funds</option>
+                    <option value="stocks_index">Stocks / Index</option>
+                    <option value="us_stocks">US Stocks</option>
+                    <option value="ultra_short">Ultra Short Fund</option>
+                  </select>
+                </label>
+                <label>Monthly date
+                  <input id="sipDay" type="number" min="1" max="31" step="1" required>
+                </label>
+                <label>Amount
+                  <input id="sipAmount" type="number" min="0" step="any" required>
+                </label>
+                <label>Bank account
+                  <select id="sipBankAccount"></select>
+                </label>
+                <label>Label
+                  <input id="sipLabel" type="text" maxlength="80" placeholder="Nifty 50 SIP" required>
+                </label>
+                <button class="button primary" type="submit">Add SIP</button>
+              </form>
+            </div>
+
+            <div class="chart-box">
+              <div class="section-title">
+                <h2>Active SIPs</h2>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Label</th>
+                      <th>Category</th>
+                      <th>Monthly date</th>
+                      <th>Amount</th>
+                      <th>Bank account</th>
+                      <th>This month</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sipActiveRows"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="chart-box">
+              <div class="section-title">
+                <h2>Recent SIP History</h2>
+                <strong class="mini-metric">Latest 10</strong>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Label</th>
+                      <th>Category</th>
+                      <th>Gross amount</th>
+                      <th>Allocated amount</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sipHistoryRows"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <section id="salary" class="tab-panel">
+            <div class="salary-summary">
+              <article>
+                <span>Current Salary</span>
+                <strong id="salaryCurrent">--</strong>
+              </article>
+              <article>
+                <span>Last Updated</span>
+                <strong id="salaryUpdatedAt">--</strong>
+              </article>
+            </div>
+
+            <div class="chart-box">
+              <div class="section-title">
+                <h2>Update Salary</h2>
+              </div>
+              <form id="salaryForm" class="form-grid">
+                <label>Date
+                  <input id="salaryDate" type="date" required>
+                </label>
+                <label>New monthly salary
+                  <input id="salaryAmount" type="number" min="0" step="any" required>
+                </label>
+                <label>Reason
+                  <select id="salaryReason">
+                    <option value="Promotion">Promotion</option>
+                    <option value="Annual increment">Annual increment</option>
+                    <option value="Job switch">Job switch</option>
+                  </select>
+                </label>
+                <label>Note
+                  <input id="salaryNote" type="text" maxlength="120">
+                </label>
+                <button class="button primary" type="submit">Save salary update</button>
+              </form>
+            </div>
+
+            <div class="section-title push">
+              <h2>Salary History</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Salary</th>
+                    <th>Reason</th>
+                    <th>Increase</th>
+                    <th>Note</th>
+                  </tr>
+                </thead>
+                <tbody id="salaryLogRows"></tbody>
+              </table>
             </div>
           </section>
 
           <section id="investments" class="tab-panel">
+            <div id="investmentReturnCards" class="return-card-grid"></div>
+            <div class="chart-box returns-chart line-chart-box">
+              <div class="section-title">
+                <h2>Daily Profit / Loss</h2>
+              </div>
+              <div class="chart-toggles" aria-label="Daily profit view toggles">
+                <label><input id="pnlShowTotal" type="checkbox" checked> Show total profit</label>
+                <label class="inline-control">Points
+                  <input id="pnlPointCount" type="number" min="2" max="31" value="15">
+                </label>
+              </div>
+              <div class="chart-toggles" aria-label="Daily profit account toggles">
+                <label><input class="pnl-toggle" type="checkbox" value="mutual_funds_other" checked> Mutual funds</label>
+                <label><input class="pnl-toggle" type="checkbox" value="ultra_short" checked> Ultra Short Fund</label>
+                <label><input class="pnl-toggle" type="checkbox" value="stocks_index" checked> Stocks + Gold</label>
+                <label><input class="pnl-toggle" type="checkbox" value="us_stocks" checked> US Stocks</label>
+                <button id="clearPnlToggles" class="button secondary compact-button" type="button">Clear all</button>
+              </div>
+              <canvas id="pnlChart" width="900" height="300"></canvas>
+            </div>
             <div class="toolbar">
               <select id="investmentRangeMode">
-                <option value="daily" selected>Daily</option>
+                <option value="daily">Daily</option>
+                <option value="this_month" selected>This month</option>
+                <option value="previous_month">Previous month</option>
                 <option value="weekly">Weekly</option>
                 <option value="monthly">Monthly</option>
                 <option value="yearly">Yearly</option>
+                <option value="custom">Custom</option>
               </select>
-              <button class="button secondary compact-button" data-refresh-charts type="button">Refresh</button>
+              <div id="investmentCustomRange" class="custom-range" hidden>
+                <label>From <input id="investmentStartDate" type="date"></label>
+                <label>To <input id="investmentEndDate" type="date"></label>
+              </div>
               <label class="inline-control">Points
-                <input id="investmentPointCount" type="number" min="1" max="24" value="7">
+                <input id="investmentPointCount" type="number" min="2" max="31" value="7">
               </label>
             </div>
             <div class="chart-toggles" aria-label="Investment account toggles">
-              <label><input class="investment-toggle" type="checkbox" value="sweep" checked> Sweep</label>
-              <label><input class="investment-toggle" type="checkbox" value="fd" checked> FD</label>
-              <label><input class="investment-toggle" type="checkbox" value="mutual_funds" checked> Mutual funds</label>
+              <label><input class="investment-toggle" type="checkbox" value="ultra_short" checked> Ultra Short Fund</label>
+              <label><input class="investment-toggle" type="checkbox" value="mutual_funds_other" checked> Mutual funds</label>
               <label><input class="investment-toggle" type="checkbox" value="stocks_index" checked> Stocks + Gold</label>
+              <label><input class="investment-toggle" type="checkbox" value="us_stocks" checked> US Stocks</label>
+              <button id="clearInvestmentToggles" class="button secondary compact-button" type="button">Clear all</button>
             </div>
-            <div id="investmentReturnCards" class="return-card-grid"></div>
-            <div class="chart-box returns-chart">
+            <div class="chart-box returns-chart line-chart-box">
               <div class="section-title">
-                <h2>Investment Value</h2>
+                <h2>Active invested value</h2>
               </div>
               <canvas id="returnChart" width="900" height="320"></canvas>
             </div>
-            <div class="chart-box returns-chart">
-              <h2>Investment Distribution For Selected Range</h2>
-              <canvas id="investmentRangeChart" width="900" height="300"></canvas>
+            <div class="chart-box returns-chart investment-analysis">
+              <div>
+                <h2>Investment Distribution For Selected Range</h2>
+                <canvas id="investmentRangeChart" width="520" height="300"></canvas>
+              </div>
+              <div class="investment-insights">
+                <h2>Investment Summary for specified range</h2>
+                <ul id="investmentSummary"></ul>
+              </div>
+            </div>
+            <div class="chart-box investment-lookup">
+              <div class="section-title">
+                <h2>Investment Lookup</h2>
+                <strong id="investmentLookupCount" class="mini-metric">--</strong>
+              </div>
+              <div class="toolbar lookup-toolbar">
+                <label>Account
+                  <select id="investmentLookupAccount"></select>
+                </label>
+                <label>Note contains
+                  <input id="investmentLookupNote" type="text" placeholder="SIP">
+                </label>
+                <label>Show
+                  <select id="investmentLookupLimit">
+                    <option value="1">1</option>
+                    <option value="5" selected>5</option>
+                    <option value="10">10</option>
+                    <option value="20">20</option>
+                    <option value="all">All</option>
+                  </select>
+                </label>
+                <label>Sort by
+                  <select id="investmentLookupSort">
+                    <option value="date_desc" selected>Date: newest first</option>
+                    <option value="date_asc">Date: oldest first</option>
+                    <option value="amount_desc">Amount: highest first</option>
+                    <option value="amount_asc">Amount: lowest first</option>
+                  </select>
+                </label>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Type</th>
+                      <th>Account</th>
+                      <th>Amount</th>
+                      <th>Profit / loss</th>
+                      <th>Note</th>
+                    </tr>
+                  </thead>
+                  <tbody id="investmentLookupRows"></tbody>
+                </table>
+              </div>
             </div>
           </section>
 
           <section id="accounts" class="tab-panel">
-            <div class="section-title">
-              <h2>Accounts</h2>
-              <button id="saveAccounts" class="button primary" type="button">Save balances</button>
-            </div>
-            <div id="accountList" class="account-list"></div>
-
             <div class="portfolio-tools">
               <article class="tool-card">
                 <h2>Log Current Return</h2>
@@ -190,12 +514,21 @@
                   <label>Account
                     <select id="returnAccount">
                       <option value="mutual_funds">Mutual funds</option>
+                      <option value="ultra_short">Ultra Short Fund</option>
                       <option value="stocks_index">Stocks / Index</option>
+                      <option value="us_stocks">US Stocks</option>
                     </select>
                   </label>
                   <label>Current profit / loss
-                    <input id="returnAmount" type="number" step="100" required>
+                    <input id="returnAmount" type="number" step="any" required>
                   </label>
+                  <label>Input mode
+                    <select id="returnInputMode">
+                      <option value="total">Total return</option>
+                      <option value="daily">One-day profit / loss</option>
+                    </select>
+                  </label>
+                  <p id="returnPreview" class="form-preview" aria-live="polite"></p>
                   <label>Note
                     <input id="returnNote" type="text" maxlength="120">
                   </label>
@@ -204,22 +537,48 @@
               </article>
 
               <article class="tool-card">
-                <h2>Sell Stocks / Gold ETF</h2>
+                <h2>Sell Stocks / Gold ETF / Ultra Short</h2>
                 <form id="sellForm" class="form-grid">
                   <label>Date
                     <input id="sellDate" type="date" required>
                   </label>
-                  <label>Account
-                    <select id="sellAccount">
+            <label>Account
+              <select id="sellAccount">
                       <option value="stocks_index">Stocks / Index</option>
-                    </select>
+                      <option value="us_stocks">US Stocks</option>
+                      <option value="ultra_short">Ultra Short Fund</option>
+              </select>
+            </label>
+                  <label>Bank account receiving proceeds
+                    <select id="sellBankAccount"></select>
                   </label>
                   <label>Sale amount received
-                    <input id="sellAmount" type="number" min="1" step="100" required>
+                    <input id="sellAmount" type="number" min="0" step="any" required>
                   </label>
                   <label>Booked profit / loss
-                    <input id="sellProfit" type="number" step="100" required>
+                    <input id="sellProfit" type="number" step="any" required>
                   </label>
+                  <label>Input mode
+                    <select id="sellInputMode">
+                      <option value="direct">Sale amount + booked profit</option>
+                      <option value="remaining">Remaining portfolio balances</option>
+                    </select>
+                  </label>
+                  <div id="sellRemainingFields" class="form-grid form-subgrid" hidden>
+                    <label>Principal before sale
+                      <input id="sellPrincipalBefore" type="number" min="0" step="any">
+                    </label>
+                    <label>Principal after sale
+                      <input id="sellPrincipalAfter" type="number" min="0" step="any">
+                    </label>
+                    <label>Profit before sale
+                      <input id="sellProfitBefore" type="number" step="any">
+                    </label>
+                    <label>Profit after sale
+                      <input id="sellProfitAfter" type="number" step="any">
+                    </label>
+                    <p id="sellPreview" class="form-preview" aria-live="polite"></p>
+                  </div>
                   <label>Note
                     <input id="sellNote" type="text" maxlength="120">
                   </label>
@@ -228,22 +587,24 @@
               </article>
 
               <article class="tool-card">
-                <h2>Sweep / FD Maturity</h2>
+                <h2>Bank Fund Maturity</h2>
                 <form id="maturityForm" class="form-grid">
                   <label>Date
                     <input id="maturityDate" type="date" required>
                   </label>
                   <label>Account
                     <select id="maturityAccount">
-                      <option value="sweep">Sweep</option>
-                      <option value="fd">FD</option>
+                      <option value="bank_fund">Bank Fund</option>
                     </select>
                   </label>
+                  <label>Bank account receiving funds
+                    <select id="maturityBankAccount"></select>
+                  </label>
                   <label>Invested amount matured
-                    <input id="maturityPrincipal" type="number" min="1" step="100" required>
+                    <input id="maturityPrincipal" type="number" min="0" step="any" required>
                   </label>
                   <label>Return received
-                    <input id="maturityReturn" type="number" min="0" step="100" required>
+                    <input id="maturityReturn" type="number" min="0" step="any" required>
                   </label>
                   <label>Note
                     <input id="maturityNote" type="text" maxlength="120">
@@ -253,18 +614,21 @@
               </article>
 
               <article class="tool-card">
-                <h2>FD Monthly Payout</h2>
+                <h2>Bank Fund Monthly Payout</h2>
                 <form id="fdPayoutForm" class="form-grid">
                   <label>Date
                     <input id="fdPayoutDate" type="date" required>
                   </label>
                   <label>Account
                     <select id="fdPayoutAccount">
-                      <option value="fd">FD</option>
+                      <option value="bank_fund">Bank Fund</option>
                     </select>
                   </label>
+                  <label>Bank account receiving payout
+                    <select id="fdPayoutBankAccount"></select>
+                  </label>
                   <label>Payout received
-                    <input id="fdPayoutAmount" type="number" min="1" step="100" required>
+                    <input id="fdPayoutAmount" type="number" min="0" step="any" required>
                   </label>
                   <label>Note
                     <input id="fdPayoutNote" type="text" maxlength="120">
@@ -286,11 +650,500 @@
                     <th>Account</th>
                     <th>Amount</th>
                     <th>Profit / loss</th>
-                    <th>Note</th>
                   </tr>
                 </thead>
                 <tbody id="portfolioLogRows"></tbody>
               </table>
+            </div>
+
+            <div class="section-title push">
+              <h2>Accounts</h2>
+              <button id="saveAccounts" class="button primary" type="button">Save balances</button>
+            </div>
+            <div id="accountList" class="account-list"></div>
+          </section>
+
+          <section id="banks" class="tab-panel">
+            <div class="section-title">
+              <h2>Bank Accounts</h2>
+              <strong id="bankAccountsTotal" class="mini-metric bank-total-metric">--</strong>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Name</th><th>Current balance</th><th>Default</th><th>Action</th></tr>
+                </thead>
+                <tbody id="bankAccountRows"></tbody>
+                <tfoot>
+                  <tr><th>Total balance</th><th id="bankAccountsTotalFooter">--</th><th colspan="2"></th></tr>
+                </tfoot>
+              </table>
+            </div>
+            <div class="bank-balance-check">
+              <strong>Logged bank balance</strong>
+              <span id="bankLoggedBalance">--</span>
+              <strong>Delta</strong>
+              <span id="bankBalanceDelta">--</span>
+              <p id="bankDeltaSuggestion" class="bank-delta-suggestion" hidden></p>
+            </div>
+
+            <div class="chart-box">
+              <div class="section-title"><h2>Transfer Between Banks</h2></div>
+              <form id="bankTransferForm" class="form-grid">
+                <label>Date
+                  <input id="bankTransferDate" type="date" required>
+                </label>
+                <label>From bank
+                  <select id="bankTransferFrom"></select>
+                </label>
+                <label>To bank
+                  <select id="bankTransferTo"></select>
+                </label>
+                <label>Amount
+                  <input id="bankTransferAmount" type="number" min="0" step="any" required>
+                </label>
+                <label>Note
+                  <input id="bankTransferNote" type="text" maxlength="120" placeholder="Moving savings">
+                </label>
+                <button class="button primary" type="submit">Transfer amount</button>
+              </form>
+            </div>
+
+            <div class="chart-box">
+              <div class="section-title"><h2>Bank Statements</h2></div>
+              <div class="toolbar lookup-toolbar">
+                <label>Bank account
+                  <select id="bankStatementAccount"></select>
+                </label>
+                <label>Show transactions
+                  <input id="bankStatementLimit" type="number" min="1" value="20">
+                </label>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Amount</th><th>Balance after</th><th>Note</th></tr></thead>
+                  <tbody id="bankStatementRows"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="chart-box">
+              <div class="section-title"><h2>Add a bank account</h2></div>
+              <form id="bankAccountForm" class="form-grid">
+                <label>Bank label
+                  <input id="bankAccountLabel" type="text" maxlength="80" required placeholder="Savings account">
+                </label>
+                <label>Current balance
+                  <input id="bankAccountBalance" type="number" min="0" step="any" required>
+                </label>
+                <label class="inline-control">
+                  <input id="bankAccountDefault" type="checkbox">
+                  Make default bank
+                </label>
+                <button class="button primary" type="submit">Add bank account</button>
+              </form>
+            </div>
+          </section>
+
+          <section id="future" class="tab-panel">
+            <div class="section-title">
+              <h2>Future</h2>
+              <strong id="futureDday" class="mini-metric">--</strong>
+            </div>
+            <nav class="future-page-nav" aria-label="Future pages">
+              <button id="futureProjectionPage" class="button secondary future-page-button active" type="button">Projection</button>
+              <button id="futureComparisonPage" class="button secondary future-page-button" type="button">Comparison</button>
+            </nav>
+            <div class="chart-box">
+              <div class="section-title">
+                <h2>Assumptions</h2>
+                <button id="saveFutureValues" class="button primary compact-button" type="button">Save values</button>
+              </div>
+              <p class="muted">Future projections include other Mutual funds, Stocks, US Stocks, and Ultra Short Fund. Bank Fund is still excluded from market corpus. CGT is applied only to the profit portion of projected withdrawals.</p>
+              <div class="future-assumption-rows">
+                <div class="form-grid future-assumptions row-3">
+                  <label>Inflation rate %
+                    <input id="futureInflation" type="number" min="0" step="any" value="6">
+                  </label>
+                  <label>Initial salary increment %
+                    <input id="futureSalaryIncrement" type="number" min="0" step="any" value="8">
+                  </label>
+                  <label>Final salary increment %
+                    <input id="futureFinalSalaryIncrement" type="number" min="0" step="any" value="2">
+                  </label>
+                </div>
+                <div class="form-grid future-assumptions row-2">
+                  <label>Custom monthly salary
+                    <input id="futureCustomSalary" type="number" min="0" step="any" value="0">
+                  </label>
+                  <label>Salary increment month (1-12)
+                    <input id="futureIncrementMonth" type="number" min="1" max="12" step="1" value="1">
+                  </label>
+                </div>
+                <div class="form-grid future-assumptions row-3">
+                  <label>Other MF monthly SIP
+                    <input id="futureMfSip" type="number" min="0" step="any" required>
+                  </label>
+                  <label>Stock monthly SIP
+                    <input id="futureStockSip" type="number" min="0" step="any" required>
+                  </label>
+                  <label>Ultra Short monthly SIP
+                    <input id="futureUltraSip" type="number" min="0" step="any" value="0">
+                  </label>
+                </div>
+                <div class="form-grid future-assumptions row-3">
+                  <label>Other MF annual gain %
+                    <input id="futureMfGain" type="number" step="any" value="8">
+                  </label>
+                  <label>Stock annual gain %
+                    <input id="futureStockGain" type="number" step="any" value="8">
+                  </label>
+                  <label>Ultra Short annual gain %
+                    <input id="futureUltraGain" type="number" step="any" value="6">
+                  </label>
+                </div>
+                <div class="form-grid future-assumptions row-3">
+                  <label>Fixed monthly expense
+                    <input id="futureFixedExpense" type="number" min="0" step="any" value="0">
+                  </label>
+                  <label>Normal monthly expense
+                    <input id="futureNormalExpense" type="number" min="0" step="any">
+                  </label>
+                  <label>Emergency saving / mo
+                    <input id="futureEmergencySaving" type="number" min="0" step="any" value="0">
+                  </label>
+                </div>
+                <div class="form-grid future-assumptions row-3">
+                  <label>Withdrawal rate %
+                    <input id="futureWithdrawalRate" type="number" min="0.1" step="any" value="4">
+                  </label>
+                  <label>US stock monthly SIP
+                    <input id="futureUsStockSip" type="number" min="0" step="any" value="0">
+                  </label>
+                  <label>US stock annual return %
+                    <input id="futureUsStockGain" type="number" step="any" value="8">
+                  </label>
+                </div>
+                <div class="form-grid future-assumptions row-4">
+                  <label>Surplus to Ultra Short %
+                    <input id="futureUltraSurplusPercent" type="number" min="0" max="100" step="any" value="10">
+                  </label>
+                  <label>Surplus to MF/Stock %
+                    <input id="futureHikeInvestPercent" type="number" min="0" max="100" step="any" value="70">
+                  </label>
+                  <label>Surplus to US stocks %
+                    <input id="futureUsSurplusPercent" type="number" min="0" max="100" step="any" value="0">
+                  </label>
+                  <label>Capital gain tax %
+                    <input id="futureCgt" type="number" min="0" max="100" step="any" value="0">
+                  </label>
+                </div>
+                <div class="form-grid future-assumptions row-2">
+                  <label>Exclude Ultra Short from portfolio for years
+                    <input id="futureUltraExclusionYears" type="number" min="0" step="1" value="0">
+                  </label>
+                  <label>Ultra Short amount spent during exclusion %
+                    <input id="futureUltraSpendPercent" type="number" min="0" max="100" step="any" value="100">
+                  </label>
+                </div>
+                <div class="form-grid future-assumptions row-2">
+                  <label class="checkbox-assumption">Shift Ultra Short to MF after exclusion
+                    <input id="futureShiftUltraToMf" type="checkbox">
+                  </label>
+                  <label>Ultra Short diversion to MF %
+                    <input id="futureUltraDiversionPercent" type="number" min="0" max="100" step="any" value="100">
+                  </label>
+                </div>
+                <p class="muted future-assumption-note">During the exclusion period, the full Ultra Short SIP is invested and earns its assumed return, then the spent percentage of the year-end Ultra Short balance is withdrawn for the planned expense. After exclusion, the selected percentage of Ultra Short SIP and Ultra Short surplus can be redirected to Other MF. The remainder stays in Ultra Short.</p>
+              </div>
+              <div class="salary-summary future-salary-left" aria-live="polite">
+                <article>
+                  <span>Monthly salary</span>
+                  <strong id="futureSalaryLeftSalary">--</strong>
+                </article>
+                <article>
+                  <span>Expenses entered</span>
+                  <strong id="futureSalaryLeftExpenses">--</strong>
+                </article>
+                <article>
+                  <span>SIPs entered</span>
+                  <strong id="futureSalaryLeftSips">--</strong>
+                </article>
+                <article>
+                  <span>Emergency saving</span>
+                  <strong id="futureSalaryLeftEmergency">--</strong>
+                </article>
+                <article>
+                  <span>Left as bank saving</span>
+                  <strong id="futureSalaryLeftAmount">--</strong>
+                </article>
+              </div>
+            </div>
+
+            <div class="salary-summary future-summary future-summary-primary">
+              <article>
+                <span>Current FIRE Target</span>
+                <strong id="futureCurrentTarget">--</strong>
+              </article>
+              <article>
+                <span>Completed</span>
+                <strong id="futureCurrentProgress">--</strong>
+              </article>
+              <article>
+                <span>Fixed Annual Expense</span>
+                <strong id="futureFixedAnnualExpense">--</strong>
+              </article>
+            </div>
+            <div class="salary-summary future-summary future-summary-dday">
+              <article>
+                <span>Baseline D-Day</span>
+                <strong id="futureBaselineDday">--</strong>
+              </article>
+              <article>
+                <span>Accelerated D-Day</span>
+                <strong id="futureAcceleratedDday">--</strong>
+              </article>
+              <article>
+                <span>Time Saved</span>
+                <strong id="futureTimeSaved">--</strong>
+              </article>
+            </div>
+
+            <div class="chart-box future-insights">
+              <div class="section-title">
+                <h2>Future Insights</h2>
+                <label class="insight-filter">View
+                  <select id="futureInsightScope">
+                    <option value="general" selected>General insights</option>
+                    <option value="this_year">This year</option>
+                    <option value="next_year">Next year</option>
+                    <option value="year_3">3 years later</option>
+                    <option value="year_5">5 years later</option>
+                    <option value="year_7">7 years later</option>
+                    <option value="year_10">10 years later</option>
+                    <option value="year_15">15 years later</option>
+                    <option value="year_20">20 years later</option>
+                    <option value="end">End of journey</option>
+                    <option value="accelerated_end">Accelerated end checkpoint</option>
+                  </select>
+                </label>
+              </div>
+              <ul id="futureInsightList"></ul>
+            </div>
+
+            <div class="chart-box future-speed">
+              <div class="section-title">
+                <h2>D-Day Speed-Up Suggestions</h2>
+                <strong id="futureSpeedSummary" class="mini-metric">--</strong>
+              </div>
+              <p class="muted">This scenario assumes you increase your current SIP by the suggested extra monthly amount now, then keep that higher SIP fixed. It does not apply the annual salary-surplus SIP step-ups used in the accelerated projection.</p>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Goal</th>
+                      <th>Target D-Day</th>
+                      <th>Extra monthly investment</th>
+                      <th>MF increase</th>
+                      <th>Stock increase</th>
+                      <th>US stock increase</th>
+                    </tr>
+                  </thead>
+                  <tbody id="futureSpeedRows"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="split future-charts">
+              <div class="chart-box line-chart-box">
+                <h2>Corpus vs FIRE Target</h2>
+                <canvas id="futureCorpusChart" width="900" height="320"></canvas>
+              </div>
+              <div class="chart-box line-chart-box">
+                <h2>Salary Split</h2>
+                <canvas id="futureSplitChart" width="900" height="320"></canvas>
+              </div>
+            </div>
+
+            <div class="section-title push">
+              <h2>Year By Year Projection</h2>
+              <div class="table-controls">
+                <label class="inline-control freeze-control">
+                  <input id="futureFreezeYear" type="checkbox" checked>
+                  Freeze year
+                </label>
+              </div>
+            </div>
+            <div id="futureTableWrap" class="table-wrap freeze-first-column">
+              <table class="future-projection-table">
+                <thead>
+                  <tr>
+                    <th rowspan="2">Year</th>
+                    <th colspan="5" class="future-group-header">Expense section</th>
+                    <th colspan="5" class="future-group-header">SIP section (monthly)</th>
+                    <th colspan="9" class="future-group-header">Portfolio / FIRE section</th>
+                  </tr>
+                  <tr>
+                    <th>Salary</th>
+                    <th>Normal expense</th>
+                    <th>Lifestyle expense</th>
+                    <th>Total expense</th>
+                    <th>Additional investment</th>
+                    <th>Other MF</th>
+                    <th>Stocks</th>
+                    <th>US stocks</th>
+                    <th>Ultra Short</th>
+                    <th>Total SIP</th>
+                    <th>Ultra Short withdrawal / year</th>
+                    <th>Tax paid on gains</th>
+                    <th>Invested</th>
+                    <th>Total invested</th>
+                    <th>Emergency money</th>
+                    <th>Profit</th>
+                    <th>Corpus</th>
+                    <th>FIRE target</th>
+                    <th>Progress</th>
+                  </tr>
+                </thead>
+                <tbody id="futureRows"></tbody>
+              </table>
+            </div>
+            <div class="section-title push">
+              <h2>After Leaving Job</h2>
+              <p class="muted">Starts after accelerated D-Day plus your wait period. Use a negative value to simulate leaving before FIRE. It runs until age 60 with no salary, no SIPs, lifestyle growing at half inflation, normal expense growing at inflation, and withdrawals from investments before emergency money.</p>
+            </div>
+            <div class="form-grid future-assumptions row-2 future-leave-controls">
+              <label>Wait after D-Day before leaving job
+                <input id="futureLeaveWaitYears" type="number" step="1" value="0">
+              </label>
+            </div>
+            <div class="table-wrap freeze-two-columns">
+              <table class="future-projection-table future-post-table">
+                <thead>
+                  <tr>
+                    <th>Year</th>
+                    <th>Age</th>
+                    <th>Normal expense / mo</th>
+                    <th>Lifestyle expense / mo</th>
+                    <th>Total expense / mo</th>
+                    <th>Yearly expense</th>
+                    <th>Tax paid on gains</th>
+                    <th>Total invested</th>
+                    <th>Emergency money</th>
+                    <th>Profit</th>
+                    <th>Corpus</th>
+                    <th>FIRE target</th>
+                    <th>Progress</th>
+                  </tr>
+                </thead>
+                <tbody id="futurePostDdayRows"></tbody>
+              </table>
+            </div>
+            <div class="chart-box future-comparison">
+              <div class="section-title">
+                <div>
+                  <h2>Projected vs Actual</h2>
+                  <p class="muted">Import the accelerated projection to preserve it as a dated forecast. Actual values appear once the corresponding year has real logged data.</p>
+                </div>
+                <div class="table-controls">
+                  <label class="inline-control">
+                    <input id="futureComparisonHideFuture" type="checkbox" checked>
+                    Hide future
+                  </label>
+                  <button id="importFuturePredictions" class="button primary" type="button">Import predictions</button>
+                </div>
+              </div>
+              <p class="muted future-comparison-note">A new import updates the current year and the next 20 years; earlier imported years remain unchanged.</p>
+              <label class="inline-control future-adherence-toggle">
+                <input id="futureShowAdherenceYears" type="checkbox">
+                Show year by year
+              </label>
+              <div id="futureAdherenceSummary" class="future-adherence-summary"></div>
+              <h3 class="future-adherence-heading">Year-by-year comparison</h3>
+              <div id="futureAdherenceTableWrap" class="table-wrap future-adherence-table-wrap" hidden>
+                <table class="future-adherence-table">
+                  <thead>
+                    <tr>
+                      <th>Year</th>
+                      <th>Salary</th>
+                      <th>Expense</th>
+                      <th>SIP</th>
+                      <th>Invested</th>
+                      <th>Profit</th>
+                      <th>Corpus</th>
+                      <th>Overall</th>
+                    </tr>
+                  </thead>
+                  <tbody id="futureAdherenceRows"></tbody>
+                </table>
+              </div>
+              <div class="future-comparison-divider" aria-hidden="true"></div>
+              <h3 class="future-comparison-values-heading">Projected vs actual values</h3>
+              <div class="table-wrap future-comparison-table-wrap">
+                <table class="future-comparison-table">
+                  <thead>
+                    <tr>
+                      <th rowspan="2">Year</th>
+                      <th colspan="2">Salary / mo</th>
+                      <th colspan="2">Total expense / mo</th>
+                      <th colspan="2">Total SIP / mo</th>
+                      <th colspan="2">Invested / year</th>
+                      <th colspan="2">Total invested</th>
+                      <th colspan="2">Profit</th>
+                      <th colspan="2">Corpus</th>
+                    </tr>
+                    <tr>
+                      <th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th>
+                      <th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th>
+                </tr>
+                  </thead>
+                  <tbody id="futureComparisonRows"></tbody>
+                </table>
+              </div>
+              <div class="future-comparison-charts">
+                <div class="future-comparison-chart-grid">
+                  <div class="chart-box line-chart-box">
+                    <h3>Salary</h3>
+                    <canvas id="futureComparisonSalaryChart" width="900" height="320"></canvas>
+                  </div>
+                  <div class="chart-box line-chart-box">
+                    <h3>Expense</h3>
+                    <canvas id="futureComparisonExpenseChart" width="900" height="320"></canvas>
+                  </div>
+                  <div class="chart-box line-chart-box">
+                    <h3>Corpus</h3>
+                    <canvas id="futureComparisonCorpusChart" width="900" height="320"></canvas>
+                  </div>
+                </div>
+              </div>
+              <div class="future-comparison-definitions muted">
+                <p><strong>Expense:</strong> projected total expense combines fixed expense, inflation-adjusted normal expense, and lifestyle expense. Actual total expense is the logged expense total averaged over the months that have actually elapsed in that year.</p>
+                <p><strong>SIP and investment:</strong> projected and actual totals include Other Mutual Funds, Stocks / Index, US Stocks, and Ultra Short Fund. Bank Fund is excluded from these totals.</p>
+                <p><strong>Ultra Short withdrawal:</strong> during its exclusion period, the projected Ultra Short SIP is still invested and earns its assumed return, then the configured percentage of its year-end value is withdrawn. The withdrawal reduces the projected Ultra Short principal and profit, so it is already reflected in projected total invested, profit, and corpus.</p>
+              </div>
+            </div>
+            <div class="chart-box future-table-help">
+              <h2>Projection Column Guide</h2>
+              <ul>
+                <li><strong>Year:</strong> current year is split into “till now” and projected year-end, then each future year follows.</li>
+                <li><strong>Salary:</strong> monthly salary after the decaying increment formula. The increment starts at your initial rate and approaches the final rate.</li>
+                <li><strong>Normal expense:</strong> monthly lifestyle expense after inflation. Fixed expense is shown above because it stays constant.</li>
+                <li><strong>Lifestyle expense:</strong> monthly surplus money not routed to extra investment under the accelerated scenario.</li>
+                <li><strong>Total expense:</strong> monthly normal expense plus lifestyle expense. Fixed expense is shown above separately.</li>
+                <li><strong>Yearly expense:</strong> post-job annual withdrawal need, including fixed expense, normal expense, and lifestyle expense.</li>
+                <li><strong>Additional investment:</strong> new monthly investment added compared with the previous projected year. It includes MF, stock, Ultra Short, and US stock increases.</li>
+                <li><strong>Other MF / Stock / Ultra Short / US stock SIP:</strong> monthly SIP used in that projected year after surplus split. Current year keeps the entered SIP.</li>
+                <li><strong>SIP increase:</strong> monthly increase from the previous projected year, with percentage change. Current-year rows stay blank.</li>
+                <li><strong>Invested:</strong> other MF plus stock plus Ultra Short plus US stock principal added during that year, with salary percentage in brackets.</li>
+                <li><strong>Tax paid on gains:</strong> estimated CGT paid during projected withdrawals. Tax applies only to the profit portion, not principal.</li>
+                <li><strong>Total invested:</strong> cumulative principal invested in other MF, stocks, Ultra Short, and US stocks till that year.</li>
+                <li><strong>Emergency money:</strong> protected cash savings accumulated from salary. It grows by half the inflation rate while salary is active, stays frozen after leaving the job, and is included in corpus. Post-job withdrawals use investments first and touch emergency only if investments are exhausted.</li>
+                <li><strong>Profit:</strong> projected market gain inside the corpus, with return percentage vs principal.</li>
+                <li><strong>Corpus:</strong> projected other MF plus stock plus Ultra Short principal and returns at year end.</li>
+                <li><strong>FIRE target:</strong> corpus needed for fixed plus inflation-adjusted normal expense at your withdrawal rate.</li>
+                <li><strong>Progress:</strong> corpus divided by FIRE target.</li>
+                <li><strong>After Leaving Job:</strong> starts after accelerated D-Day plus the wait years you enter, and runs until age 60. Salary and SIPs become zero, normal expense keeps inflating, lifestyle expense grows at half inflation, and expenses are withdrawn from investments first, then emergency money only if needed.</li>
+              </ul>
             </div>
           </section>
 
@@ -303,7 +1156,7 @@
               <article class="help-card">
                 <h3>Normal Expenses</h3>
                 <p>Use Type <strong>Expense</strong>. Pick categories like Rent, Food, Travel, Shopping, Utilities, Medical, Family, or Other. The app deducts the amount from Bank Balance and increases cumulative Expense on the graph.</p>
-                <p><strong>Example:</strong> Rent of ₹25,000. Log Expense, Rent, Bank savings, ₹25,000. Dashboard: Bank decreases by ₹25,000, Total Money decreases by ₹25,000, This Month Spend increases by ₹25,000.</p>
+                <p><strong>Example:</strong> Rent of ₹25,000. Log Expense, Rent, Bank savings, ₹25,000. Dashboard: Bank decreases by ₹25,000, Total Money decreases by ₹25,000, Total Spend increases by ₹25,000, and the Expenses tab current-month value also increases.</p>
               </article>
               <article class="help-card">
                 <h3>Income</h3>
@@ -312,33 +1165,46 @@
               </article>
               <article class="help-card">
                 <h3>Interest, Dividends, Booked Returns</h3>
-                <p>Use Type <strong>Income</strong> and Category <strong>Investment return</strong> for FD interest, sweep interest, dividends, or any booked return that directly reaches bank.</p>
-                <p><strong>Example:</strong> FD interest ₹1,850 credited to bank. Log Income, Investment return, Bank savings, ₹1,850. Dashboard: Bank increases, Income graph rises, investment principal does not change.</p>
+                <p>Use Type <strong>Income</strong> and Category <strong>Investment return</strong> for Bank Fund interest, dividends, or any booked return that directly reaches bank.</p>
+                <p><strong>Example:</strong> Bank Fund interest ₹1,850 credited to bank. Log Income, Investment return, Bank savings, ₹1,850. Dashboard: Bank increases, Income graph rises, investment principal does not change.</p>
               </article>
               <article class="help-card">
                 <h3>New Investments</h3>
-                <p>Use Type <strong>Investment</strong> when money moves from Bank into Sweep, FD, Mutual funds, Stocks / Index, or Gold. The app deducts Bank and increases that investment account's principal. Total Money does not increase just because you invested; it only moved location.</p>
+                <p>Use Type <strong>Investment</strong> when money moves from Bank into Ultra Short Fund, Bank Fund, Mutual funds, Stocks / Index, or Gold. The app deducts Bank and increases that investment account's principal. Total Money does not increase just because you invested; it only moved location.</p>
                 <p><strong>Example:</strong> Nifty SIP ₹12,000. Log Investment, Mutual funds, Mutual funds, ₹12,000. Dashboard: Bank decreases by ₹12,000, Invested increases by ₹12,000, Total Money stays the same.</p>
               </article>
               <article class="help-card">
-                <h3>MF / Stock Unbooked Returns</h3>
-                <p>Use <strong>Log Current Return</strong> in Accounts. This is the total current profit/loss shown by your MF app or broker, not the change since last time. It updates market value without moving money to bank.</p>
+                <h3>SIP Workflow</h3>
+                <p>Use the <strong>SIP</strong> tab for recurring monthly investments into Mutual funds, Stocks / Index, or Ultra Short Fund. When a SIP becomes due, it moves to Waiting For Approval and deducts Bank Balance, but it does not increase investment principal yet.</p>
+                <p><strong>Accept:</strong> use this after you confirm the SIP was actually allotted. The app then creates a normal investment entry and increases the selected investment principal. <strong>Reject:</strong> refunds the pending amount back to Bank. <strong>Skip this month:</strong> prevents only the current month's installment.</p>
+                <p>Keep using <strong>Add Log</strong> with Type Investment for one-time/lump-sum investments outside your recurring SIP schedule.</p>
+              </article>
+              <article class="help-card">
+                <h3>MF / Ultra Short / Stock Unbooked Returns</h3>
+                <p>Use <strong>Log Current Return</strong> in Accounts. This is the total current profit/loss shown by your MF app or broker, not the change since last time. Ultra Short is tracked separately, and the Mutual funds bucket in charts is calculated as total MF minus Ultra Short.</p>
                 <p><strong>Example:</strong> MF principal ₹13,90,982 and app shows gain ₹1,20,000. Log Mutual funds, Current profit/loss ₹1,20,000. Dashboard: Investment Returns increases to ₹1,20,000 and Total Money rises because portfolio market value rose.</p>
               </article>
               <article class="help-card">
-                <h3>Stocks / Gold ETF Sale</h3>
-                <p>Use <strong>Sell Stocks / Gold ETF</strong>. Sale amount received is the final amount credited to bank. Booked profit/loss is how much of that sale is gain or loss. The app reduces stock principal and current returns, then adds sale proceeds to Bank.</p>
+                <h3>Ultra Short Fund</h3>
+                <p>The Accounts tab keeps <strong>Mutual funds</strong> as your total MF bucket. Ultra Short Fund is tracked separately under it, so investment charts show <strong>Mutual funds</strong> as total MF minus Ultra Short.</p>
+                <p><strong>Adding investment:</strong> Log Type Investment, Category Ultra Short Fund, Account Ultra Short Fund. Bank decreases, Ultra Short principal increases, and total Mutual funds principal also increases internally so other MF remains correct.</p>
+                <p><strong>Logging return:</strong> In Log Current Return, select Ultra Short Fund and enter the total current profit/loss for Ultra Short only. Separately, when you log Mutual funds, enter the total MF profit/loss from your MF app. The chart calculates other MF profit as total MF profit minus Ultra Short profit.</p>
+                <p><strong>Selling:</strong> Use Sell Stocks / Gold ETF / Ultra Short. Sale amount is final money received. Booked profit/loss is only the gain/loss portion. The app adds sale amount to Bank, reduces Ultra Short principal/return, and also reduces the total Mutual funds bucket internally.</p>
+              </article>
+              <article class="help-card">
+                <h3>Stocks / Gold ETF / Ultra Short Sale</h3>
+                <p>Use <strong>Sell Stocks / Gold ETF / Ultra Short</strong>. Sale amount received is the final amount credited to bank. Booked profit/loss is how much of that sale is gain or loss. The app reduces principal and current returns, then adds sale proceeds to Bank.</p>
                 <p><strong>Example:</strong> Bought for ₹80,000, sold for ₹1,00,000. Sale amount ₹1,00,000, booked profit ₹20,000. Bank rises by ₹1,00,000, stock principal drops by ₹80,000, stock returns drop by ₹20,000.</p>
               </article>
               <article class="help-card">
-                <h3>Sweep / FD Maturity</h3>
-                <p>Use <strong>Sweep / FD Maturity</strong> when one deposit matures. Enter the invested amount that matured and the return received. The app reduces Sweep/FD principal, adds principal plus return to Bank, and records the return as Investment return income. This return is booked/realized, unlike MF or stock profit/loss.</p>
-                <p><strong>Example:</strong> FD principal ₹1,00,000 matures with ₹6,500 return. Log FD maturity principal ₹1,00,000, return ₹6,500. Dashboard: FD invested drops by ₹1,00,000, Bank rises by ₹1,06,500, Income rises by ₹6,500, and Investment Value shows that ₹6,500 in the return line for FD.</p>
+                <h3>Bank Fund Maturity</h3>
+                <p>Use <strong>Bank Fund Maturity</strong> when one Bank Fund deposit matures. Enter the invested amount that matured as principal only, and enter return received as interest only. The app reduces Bank Fund principal, adds principal plus return to Bank, and records the return as Investment return income.</p>
+                <p><strong>Example:</strong> Bank Fund principal ₹1,00,000 matures with ₹6,500 return. Log principal ₹1,00,000, return ₹6,500. Dashboard: Bank Fund invested drops by ₹1,00,000, Bank rises by ₹1,06,500, and Income rises by ₹6,500. The active investment graph does not include Bank Fund.</p>
               </article>
               <article class="help-card">
-                <h3>FD Monthly Payout</h3>
-                <p>Use <strong>FD Monthly Payout</strong> when interest is credited every month. The app adds the payout to Bank, records it as Investment return income, and adds it to the FD return line without reducing FD principal.</p>
-                <p><strong>Example:</strong> FD interest ₹2,400 paid monthly. Log FD Monthly Payout ₹2,400. Bank rises by ₹2,400, Income rises by ₹2,400, FD principal stays the same, and the investment return graph rises by ₹2,400. When that FD principal matures later, log Sweep / FD Maturity with the principal and return ₹0.</p>
+                <h3>Bank Fund Monthly Payout</h3>
+                <p>Use <strong>Bank Fund Monthly Payout</strong> when interest is credited every month. The app adds the payout to Bank, records it as Investment return income, and adds it to the Bank Fund return line without reducing Bank Fund principal.</p>
+                <p><strong>Example:</strong> Bank Fund interest ₹2,400 paid monthly. Log Bank Fund Monthly Payout ₹2,400. Bank rises by ₹2,400, Income rises by ₹2,400, and Bank Fund principal stays the same. The active investment graph does not include Bank Fund. When that principal matures later, log Bank Fund Maturity with the principal and return ₹0.</p>
               </article>
               <article class="help-card">
                 <h3>Graphs</h3>
@@ -349,6 +1215,6 @@
         </section>
       </section>
     </main>
-    <script src="{{ url_for('static', filename='app.js') }}"></script>
+    <script src="{{ url_for('static', filename='app.js') }}?v=20260829-future-pages-2"></script>
   </body>
 </html>
