@@ -413,6 +413,50 @@ select {
   margin-top: 12px;
 }
 
+.investment-summary-bubbles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.investment-summary-bubble {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px 15px;
+  background: var(--surface-2);
+}
+
+.investment-summary-bubble span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.77rem;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+.investment-summary-bubble strong {
+  display: block;
+  margin-top: 6px;
+  font-size: clamp(1.2rem, 1.8vw, 1.7rem);
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.investment-summary-bubble strong.positive {
+  color: #34d399;
+}
+
+.investment-summary-bubble strong.negative {
+  color: #f87171;
+}
+
+.investment-summary-meta {
+  margin: 6px 0 0;
+  color: #fff;
+  font-size: 0.78rem;
+}
+
 .return-card-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -896,15 +940,65 @@ td:first-child {
 }
 
 .bank-balance-check {
-  display: grid;
-  grid-template-columns: auto 1fr auto 1fr;
-  gap: 12px 18px;
-  align-items: center;
   margin: 16px 0;
   padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: rgba(15, 23, 42, .42);
+}
+
+.banks-table-toolbar {
+  align-items: center;
+}
+
+.banks-table-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bank-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bank-default-flair {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(96, 165, 250, 0.18);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+}
+
+.button-as-flair.bank-default-flair {
+  cursor: pointer;
+  background: rgba(251, 191, 36, 0.12);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.bank-logged-balance {
+  font-weight: 700;
+}
+
+.bank-delta-cell.positive,
+#bankDeltaTotalFooter.positive {
+  color: #34d399;
+  font-weight: 700;
+}
+
+.bank-delta-cell.negative,
+#bankDeltaTotalFooter.negative {
+  color: #f87171;
+  font-weight: 700;
 }
 
 .bank-balance-check span {
@@ -913,9 +1007,32 @@ td:first-child {
 }
 
 .bank-delta-suggestion {
-  grid-column: 1 / -1;
-  margin: 2px 0 0;
+  margin: 0;
   font-weight: 600;
+}
+
+.bank-delta-suggestion p {
+  margin: 0 0 8px;
+}
+
+.bank-delta-suggestion p:last-child {
+  margin-bottom: 0;
+}
+
+.bank-delta-suggestion.positive {
+  color: #34d399;
+}
+
+.bank-inline-balance[readonly] {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.bank-delta-hint {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 500;
 }
 
 .bank-total-metric {
@@ -924,6 +1041,13 @@ td:first-child {
 
 #bankAccountsTotalFooter {
   font-size: 1.25rem;
+}
+
+#bankLoggedTotalFooter,
+#bankActualTotalFooter,
+#bankDeltaTotalFooter {
+  font-size: 1.1rem;
+  font-weight: 700;
 }
 
 .bank-inline-balance {
@@ -942,8 +1066,9 @@ td:first-child {
 }
 
 @media (max-width: 700px) {
-  .bank-balance-check {
-    grid-template-columns: 1fr 1fr;
+  .banks-table-actions {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 
@@ -953,9 +1078,17 @@ td:first-child {
 
 .future-adherence-summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(110px, 1fr));
   gap: 10px;
-  margin: 14px 0;
+  margin: 0 0 10px;
+}
+
+.future-adherence-summary-primary {
+  grid-template-columns: repeat(3, minmax(110px, 1fr));
+}
+
+.future-adherence-summary-secondary {
+  grid-template-columns: repeat(4, minmax(110px, 1fr));
+  margin-bottom: 14px;
 }
 
 .adherence-card {
@@ -966,6 +1099,12 @@ td:first-child {
   background: rgba(15, 23, 42, .42);
 }
 
+.adherence-card-overall {
+  border-color: rgba(196, 181, 253, .55);
+  background: linear-gradient(145deg, rgba(76, 29, 149, .22), rgba(15, 23, 42, .5));
+  box-shadow: inset 0 0 0 1px rgba(196, 181, 253, .14);
+}
+
 .adherence-card span,
 .adherence-card small {
   display: block;
@@ -973,9 +1112,20 @@ td:first-child {
 }
 
 .adherence-card strong {
-  display: block;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
   margin: 4px 0;
   font-size: clamp(1.35rem, 2.5vw, 2rem);
+  line-height: 1.1;
+}
+
+.adherence-score-denom {
+  margin-left: 0.55em;
+  font-size: .5em;
+  font-weight: 500;
+  color: #fff !important;
+  opacity: .9;
 }
 
 .adherence-card small {
@@ -1040,12 +1190,26 @@ td:first-child {
 }
 
 .future-adherence-table {
-  min-width: 980px;
+  width: 100%;
+  max-width: 820px;
+  table-layout: fixed;
 }
 
 .future-adherence-table td,
 .future-adherence-table th {
   text-align: center;
+  padding: 10px 6px;
+  white-space: nowrap;
+}
+
+.future-adherence-table th:first-child,
+.future-adherence-table td:first-child {
+  width: 56px;
+}
+
+.future-adherence-table th:not(:first-child),
+.future-adherence-table td:not(:first-child) {
+  width: calc((100% - 56px) / 7);
 }
 
 .adherence-cyan {
@@ -1138,7 +1302,8 @@ td:first-child {
 }
 
 @media (max-width: 760px) {
-  .future-adherence-summary {
+  .future-adherence-summary-primary,
+  .future-adherence-summary-secondary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1312,6 +1477,7 @@ a {
   .split,
   .portfolio-tools,
   .return-card-grid,
+  .investment-summary-bubbles,
   .expense-analysis,
   .investment-analysis,
   .help-grid {

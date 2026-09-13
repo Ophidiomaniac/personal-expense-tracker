@@ -112,8 +112,6 @@ let futureSplitChartState = {
 let futureComparisonCorpusChartState = { rows: [], points: [], hoverIndex: null, series: [] };
 let futureComparisonSalaryChartState = { rows: [], points: [], hoverIndex: null, series: [] };
 let futureComparisonExpenseChartState = { rows: [], points: [], hoverIndex: null, series: [] };
-let futureComparisonSipChartState = { rows: [], points: [], hoverIndex: null, series: [] };
-
 const money = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
@@ -125,15 +123,28 @@ function uid() {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+function roundTo(value, decimals = 2) {
+  const factor = 10 ** decimals;
+  return Math.round((Number(value) || 0) * factor) / factor;
+}
+
+function roundMoney(value) {
+  return roundTo(value, 2);
+}
+
+function formatAmountInput(value) {
+  return roundMoney(value).toFixed(2);
+}
+
 function formatMoney(value) {
-  const amount = Number(value) || 0;
+  const amount = roundMoney(value);
   return money.format(maskAmounts ? amount / maskDivisor : amount);
 }
 
 function parseAmountInput(value) {
   const text = String(value || "").trim();
   if (!text || !/^\d*\.?\d+(?:\s*\+\s*\d*\.?\d+)*$/.test(text)) return NaN;
-  return text.split("+").reduce((sum, part) => sum + Number(part.trim()), 0);
+  return roundMoney(text.split("+").reduce((sum, part) => sum + Number(part.trim()), 0));
 }
 
 function formatSignedMoney(value) {
@@ -199,8 +210,8 @@ function formatCompactMoney(value) {
   return formatMoney(amount);
 }
 
-function formatPercent(value, digits = 1) {
-  return `${(Number(value) || 0).toFixed(digits)}%`;
+function formatPercent(value, digits = 2) {
+  return `${roundTo(value, digits).toFixed(digits)}%`;
 }
 
 function renderMaskButton() {
@@ -255,7 +266,7 @@ async function loadState() {
   const customSalaryInput = document.getElementById("futureCustomSalary");
   const savedFutureAssumptions = state.profile?.futureAssumptions;
   if (customSalaryInput && (!savedFutureAssumptions || savedFutureAssumptions.futureCustomSalary === undefined)) {
-    customSalaryInput.value = Number(state.profile?.monthlySalary || 0);
+    customSalaryInput.value = formatAmountInput(state.profile?.monthlySalary || 0);
   }
   changed = syncDueSipInstallments() || changed;
   renderAll();
@@ -300,6 +311,7 @@ function loadSavedFutureAssumptions() {
     const input = document.getElementById(id);
     if (!input || saved[id] === undefined || saved[id] === null) return;
     if (input.type === "checkbox") input.checked = saved[id] === true || saved[id] === "true";
+    else if (input.type === "number") input.value = formatAmountInput(saved[id]);
     else input.value = saved[id];
   });
 }
@@ -360,7 +372,7 @@ function investmentDisplaySnapshot(id) {
     const returns = Number(total.returns || 0) - Number(ultra.returns || 0);
     return {
       id,
-      name: "Mutual funds",
+      name: "Other Mutual funds",
       kind: "investment",
       principal,
       returns,
@@ -408,43 +420,160 @@ function renderBankSelectors() {
   });
 }
 
+function bankActualBalancesFrozen() {
+  return Boolean(state.bankActualBalancesFrozen);
+}
+
+function totalLoggedBankBalance() {
+  const records = bankRecords();
+  if (records.length) {
+    return records.reduce((sum, account) => sum + bankLoggedBalance(account), 0);
+  }
+  return Number(bankAccount()?.balance || 0);
+}
+
+function applyBankBalanceDelta(record, delta) {
+  if (!record || !Number.isFinite(delta)) return;
+  record.loggedBalance = roundMoney(bankLoggedBalance(record) + delta);
+  if (!bankActualBalancesFrozen()) {
+    record.balance = roundMoney(bankActualBalance(record) + delta);
+  }
+}
+
+function syncActualBalancesFromInputs() {
+  let invalid = false;
+  bankRecords().forEach((account) => {
+    const input = document.querySelector(`[data-bank-actual-input="${account.id}"]`);
+    if (!input) return;
+    const balance = Number(input.value);
+    if (!Number.isFinite(balance) || balance < 0) {
+      invalid = true;
+      return;
+    }
+    account.balance = roundMoney(balance);
+  });
+  return !invalid;
+}
+
+function renderBankActualFreezeButton() {
+  const button = document.getElementById("toggleBankActualFreeze");
+  if (!button) return;
+  const frozen = bankActualBalancesFrozen();
+  button.textContent = frozen ? "Unfreeze actual balances" : "Freeze actual balances";
+  button.setAttribute("aria-pressed", String(frozen));
+}
+
+function bankLoggedBalance(account) {
+  return roundMoney(Number(account?.loggedBalance ?? account?.balance ?? 0));
+}
+
+function bankActualBalance(account) {
+  return roundMoney(Number(account?.balance || 0));
+}
+
+function bankReconciliationRowsFromDom() {
+  return bankRecords().map((account) => {
+    const logged = bankLoggedBalance(account);
+    const input = document.querySelector(`[data-bank-actual-input="${account.id}"]`);
+    const parsed = Number(input?.value);
+    const actual = input && Number.isFinite(parsed) ? roundMoney(parsed) : bankActualBalance(account);
+    return {
+      id: account.id,
+      label: account.label,
+      logged,
+      actual,
+      delta: roundMoney(actual - logged),
+    };
+  });
+}
+
+function updateBankReconciliationDisplay(rows = bankReconciliationRowsFromDom()) {
+  const loggedTotal = rows.reduce((sum, row) => sum + row.logged, 0);
+  const actualTotal = rows.reduce((sum, row) => sum + row.actual, 0);
+  const deltaTotal = actualTotal - loggedTotal;
+
+  const loggedFooter = document.getElementById("bankLoggedTotalFooter");
+  const actualFooter = document.getElementById("bankActualTotalFooter");
+  const deltaFooter = document.getElementById("bankDeltaTotalFooter");
+  if (loggedFooter) loggedFooter.textContent = formatMoney(loggedTotal);
+  if (actualFooter) actualFooter.textContent = formatMoney(actualTotal);
+  if (deltaFooter) {
+    deltaFooter.textContent = formatSignedMoney(deltaTotal);
+    deltaFooter.className = deltaTotal < 0 ? "negative" : "positive";
+  }
+
+  rows.forEach((row) => {
+    const deltaCell = document.querySelector(`[data-bank-delta-cell="${row.id}"]`);
+    if (!deltaCell) return;
+    const deltaClass = row.delta < 0 ? "negative" : "positive";
+    deltaCell.className = `bank-delta-cell ${deltaClass}`;
+    deltaCell.textContent = formatSignedMoney(row.delta);
+  });
+
+  const suggestion = document.getElementById("bankDeltaSuggestion");
+  if (!suggestion) return;
+  const frozen = bankActualBalancesFrozen();
+  const discrepancies = rows.filter((row) => Math.abs(row.delta) >= 0.005);
+  if (!discrepancies.length) {
+    suggestion.textContent = frozen
+      ? "No discrepancies. Current balances match your frozen actual targets."
+      : "No discrepancies. Current and actual balances match for all banks.";
+    suggestion.className = "bank-delta-suggestion positive";
+    suggestion.hidden = false;
+    return;
+  }
+  suggestion.hidden = false;
+  suggestion.className = "bank-delta-suggestion";
+  suggestion.innerHTML = `${discrepancies.map((row) => (
+    row.delta > 0
+      ? `<p>Log <strong>${formatMoney(row.delta)}</strong> income for <strong>${escapeHtml(row.label)}</strong> in Add Log (select that bank account).</p>`
+      : `<p>Log <strong>${formatMoney(Math.abs(row.delta))}</strong> expense for <strong>${escapeHtml(row.label)}</strong> in Add Log (select that bank account).</p>`
+  )).join("")}<p class="bank-delta-hint">${frozen ? "Actual balances are frozen. New logs update current balance only." : "Freeze actual balances before logging if you want to keep these targets fixed."}</p>`;
+}
+
+function bankReconciliationRows() {
+  return bankRecords().map((account) => {
+    const logged = bankLoggedBalance(account);
+    const actual = bankActualBalance(account);
+    return {
+      id: account.id,
+      label: account.label,
+      logged,
+      actual,
+      delta: roundMoney(actual - logged),
+    };
+  });
+}
+
 function renderBanks() {
   const tbody = document.getElementById("bankAccountRows");
   if (!tbody) return;
-  const records = bankRecords();
-  tbody.innerHTML = records.map((account) => `
+  const frozen = bankActualBalancesFrozen();
+  const rows = bankReconciliationRows();
+  tbody.innerHTML = rows.map((row) => {
+    const account = bankRecords().find((item) => item.id === row.id);
+    const deltaClass = row.delta < 0 ? "negative" : "positive";
+    return `
     <tr>
-      <td>${escapeHtml(account.label)}</td>
-      <td><input class="bank-inline-balance" data-bank-balance-input="${escapeHtml(account.id)}" type="number" min="0" step="any" value="${Number(account.balance || 0)}"></td>
-      <td>${account.is_default ? "Yes" : "No"}</td>
       <td>
-        <button class="button secondary compact-button" data-save-bank="${escapeHtml(account.id)}" type="button">Save balance</button>
-        ${account.is_default ? "" : `<button class="button warning compact-button" data-default-bank="${escapeHtml(account.id)}" type="button">Make default</button>`}
+        <div class="bank-name-cell">
+          <span>${escapeHtml(row.label)}</span>
+          ${account?.is_default
+            ? '<span class="bank-default-flair">Default</span>'
+            : `<button class="bank-default-flair button-as-flair" data-default-bank="${escapeHtml(row.id)}" type="button">Set default</button>`}
+        </div>
       </td>
+      <td class="bank-logged-balance">${formatMoney(row.logged)}</td>
+      <td><input class="bank-inline-balance" data-bank-actual-input="${escapeHtml(row.id)}" type="number" min="0" step="0.01" value="${formatAmountInput(row.actual)}" ${frozen ? "readonly" : ""}></td>
+      <td class="bank-delta-cell ${deltaClass}" data-bank-delta-cell="${escapeHtml(row.id)}">${formatSignedMoney(row.delta)}</td>
     </tr>
-  `).join("") || `<tr><td colspan="4">No bank accounts added yet. Transactions currently use Default.</td></tr>`;
-  const total = records.reduce((sum, account) => sum + Number(account.balance || 0), 0);
-  const totalCell = document.getElementById("bankAccountsTotal");
-  if (totalCell) totalCell.textContent = formatMoney(total);
-  const footerCell = document.getElementById("bankAccountsTotalFooter");
-  if (footerCell) footerCell.textContent = formatMoney(total);
-  const logged = Number(bankAccount()?.balance || 0);
-  const loggedCell = document.getElementById("bankLoggedBalance");
-  const deltaCell = document.getElementById("bankBalanceDelta");
-  if (loggedCell) loggedCell.textContent = formatMoney(logged);
-  if (deltaCell) {
-    const delta = total - logged;
-    deltaCell.innerHTML = formatSummaryMoney(delta);
-    const suggestion = document.getElementById("bankDeltaSuggestion");
-    if (suggestion) {
-      suggestion.hidden = Math.abs(delta) < 0.005;
-      suggestion.textContent = delta > 0
-        ? `To reconcile, log an income of ${formatMoney(delta)} in Add Log.`
-        : `To reconcile, log an expense of ${formatMoney(Math.abs(delta))} in Add Log.`;
-      suggestion.classList.toggle("positive", delta > 0);
-      suggestion.classList.toggle("negative", delta < 0);
-    }
-  }
+  `;
+  }).join("") || `<tr><td colspan="4">No bank accounts added yet. Transactions currently use Default.</td></tr>`;
+
+  updateBankReconciliationDisplay(rows);
+  renderBankActualFreezeButton();
+
+  const records = bankRecords();
   const statementSelect = document.getElementById("bankStatementAccount");
   if (statementSelect) {
     const selected = statementSelect.value || defaultBankId();
@@ -476,7 +605,7 @@ function renderBankStatements() {
     .filter((tx) => transactionBankId(tx) === accountId)
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date) || String(a.id || "").localeCompare(String(b.id || "")));
-  let balance = Number(bankRecords().find((account) => account.id === accountId)?.balance || 0);
+  let balance = bankLoggedBalance(bankRecords().find((account) => account.id === accountId));
   const rows = transactions.map((tx, index) => {
     const later = transactions.slice(index + 1).reduce((sum, item) => sum + bankTransactionDelta(item), 0);
     return { tx, balance: balance - later };
@@ -497,7 +626,13 @@ async function addBankAccount(event) {
   }
   const makeDefault = Boolean(document.getElementById("bankAccountDefault")?.checked) || !bankRecords().length;
   if (makeDefault) bankRecords().forEach((account) => { account.is_default = false; });
-  state.bankAccounts.push({ id: `bank-${uid()}`, label, balance, is_default: makeDefault });
+  state.bankAccounts.push({
+    id: `bank-${uid()}`,
+    label,
+    balance: roundMoney(balance),
+    loggedBalance: roundMoney(balance),
+    is_default: makeDefault,
+  });
   try {
     await saveState();
     event.target.reset();
@@ -508,23 +643,24 @@ async function addBankAccount(event) {
   }
 }
 
-async function saveBankBalance(id) {
-  const account = bankRecords().find((item) => item.id === id);
-  if (!account) return;
-  const input = Array.from(document.querySelectorAll("[data-bank-balance-input]"))
-    .find((item) => item.dataset.bankBalanceInput === id);
-  const balance = Number(input?.value);
-  if (!Number.isFinite(balance) || balance < 0) {
-    showToast("Enter a valid non-negative balance.", "error");
-    return;
+async function toggleBankActualBalanceFreeze() {
+  if (!bankActualBalancesFrozen()) {
+    if (!syncActualBalancesFromInputs()) {
+      showToast("Enter a valid non-negative actual balance for every bank.", "error");
+      return;
+    }
+    state.bankActualBalancesFrozen = true;
+  } else {
+    state.bankActualBalancesFrozen = false;
   }
-  account.balance = balance;
   try {
     await saveState();
     renderAll();
-    showToast("Bank balance updated.");
+    showToast(state.bankActualBalancesFrozen
+      ? "Actual balances frozen. New logs update current balance only."
+      : "Actual balances unfrozen. New logs update both balances.");
   } catch {
-    showToast("Could not save bank balance.", "error");
+    showToast("Could not update freeze setting.", "error");
   }
 }
 
@@ -557,13 +693,13 @@ async function transferBetweenBanks(event) {
     showToast("Enter a valid transfer amount.", "error");
     return;
   }
-  if (amount > Number(from.balance || 0)) {
+  if (amount > bankLoggedBalance(from)) {
     showToast("Transfer amount cannot exceed the source balance.", "error");
     return;
   }
   const note = document.getElementById("bankTransferNote")?.value.trim() || "Self transfer";
-  from.balance = Number(from.balance || 0) - amount;
-  to.balance = Number(to.balance || 0) + amount;
+  applyBankBalanceDelta(from, -amount);
+  applyBankBalanceDelta(to, amount);
   state.transactions.push(
     { id: uid(), date, type: "bank_transfer", category: "Self transfer", account: "bank", bankAccountId: fromId, bankAmount: -amount, amount: -amount, note },
     { id: uid(), date, type: "bank_transfer", category: "Self transfer", account: "bank", bankAccountId: toId, bankAmount: amount, amount, note }
@@ -590,11 +726,11 @@ function bankTransactionDelta(tx) {
 function applyTransactionToBankRecord(tx, direction = 1) {
   const record = bankRecords().find((account) => account.id === transactionBankId(tx));
   if (!record) return;
-  record.balance = Number(record.balance || 0) + bankTransactionDelta(tx) * direction;
+  applyBankBalanceDelta(record, bankTransactionDelta(tx) * direction);
 }
 
 function totals() {
-  const bank = Number(bankAccount()?.balance || 0);
+  const bank = totalLoggedBankBalance();
   const invested = displayInvestmentAccounts().reduce((sum, account) => sum + Number(account.principal || 0), 0);
   const returns = displayInvestmentAccounts().reduce((sum, account) => sum + Number(account.returns || 0), 0);
   return { bank, invested, returns, total: bank + invested + returns };
@@ -602,10 +738,10 @@ function totals() {
 
 function syncInvestmentBalance(account) {
   if (account.kind !== "investment") return;
-  account.principal = Number(account.principal ?? account.balance ?? 0);
-  account.returns = Number(account.returns || 0);
-  account.returns = Math.max(account.returns, -account.principal);
-  account.balance = account.principal + account.returns;
+  account.principal = roundMoney(Number(account.principal ?? account.balance ?? 0));
+  account.returns = roundMoney(Number(account.returns || 0));
+  account.returns = roundMoney(Math.max(account.returns, -account.principal));
+  account.balance = roundMoney(account.principal + account.returns);
 }
 
 function currentMonthKey() {
@@ -655,8 +791,8 @@ function normalizeClientState() {
     const bankFundReturns = Number(fd?.returns || 0) + Number(sweep?.returns || 0);
     const existingBankFund = accounts.find((account) => account.id === "bank_fund");
     if (existingBankFund) {
-      existingBankFund.principal = Number(existingBankFund.principal || 0) + bankFundPrincipal;
-      existingBankFund.returns = Number(existingBankFund.returns || 0) + bankFundReturns;
+      existingBankFund.principal = roundMoney(Number(existingBankFund.principal || 0) + bankFundPrincipal);
+      existingBankFund.returns = roundMoney(Number(existingBankFund.returns || 0) + bankFundReturns);
     } else {
       accounts.push({
         id: "bank_fund",
@@ -723,6 +859,22 @@ function normalizeClientState() {
   state.portfolioLogs = dedupedPortfolioLogs;
   state.salaryLogs = state.salaryLogs || [];
   state.bankAccounts = state.bankAccounts || [];
+  state.bankAccounts.forEach((account) => {
+    if (account.loggedBalance === undefined || account.loggedBalance === null) {
+      account.loggedBalance = roundMoney(account.balance || 0);
+      changed = true;
+    }
+    const roundedBalance = roundMoney(account.balance || 0);
+    const roundedLogged = roundMoney(account.loggedBalance || 0);
+    if (account.balance !== roundedBalance) {
+      account.balance = roundedBalance;
+      changed = true;
+    }
+    if (account.loggedBalance !== roundedLogged) {
+      account.loggedBalance = roundedLogged;
+      changed = true;
+    }
+  });
   state.sips = state.sips || [];
   state.sipInstallments = state.sipInstallments || [];
   if (!state.salaryLogs.length && Number(state.profile.monthlySalary || 0) > 0) {
@@ -762,32 +914,32 @@ function applyTransactionToAccounts(tx, direction = 1) {
   const account = accountById(tx.account);
   if (!account) return;
   const amount = Number(tx.amount || 0) * direction;
-  if (tx.type === "income") account.balance = Number(account.balance || 0) + amount;
-  if (tx.type === "expense") account.balance = Number(account.balance || 0) - amount;
+  if (tx.type === "income") account.balance = roundMoney(Number(account.balance || 0) + amount);
+  if (tx.type === "expense") account.balance = roundMoney(Number(account.balance || 0) - amount);
   if (tx.type === "investment") {
-    account.principal = Number(account.principal || 0) + amount;
+    account.principal = roundMoney(Number(account.principal || 0) + amount);
     syncInvestmentBalance(account);
     if (account.id === "ultra_short") {
       const totalMf = accountById("mutual_funds");
       if (totalMf) {
-        totalMf.principal = Number(totalMf.principal || 0) + amount;
+        totalMf.principal = roundMoney(Number(totalMf.principal || 0) + amount);
         syncInvestmentBalance(totalMf);
       }
     }
     const bank = bankAccount();
-    if (bank) bank.balance = Number(bank.balance || 0) - amount;
+    if (bank) bank.balance = roundMoney(Number(bank.balance || 0) - amount);
   }
 }
 
 function addInvestmentPrincipal(accountId, amount) {
   const account = accountById(accountId);
   if (!account) return;
-  account.principal = Number(account.principal || 0) + amount;
+  account.principal = roundMoney(Number(account.principal || 0) + amount);
   syncInvestmentBalance(account);
   if (account.id === "ultra_short") {
     const totalMf = accountById("mutual_funds");
     if (totalMf) {
-      totalMf.principal = Number(totalMf.principal || 0) + amount;
+      totalMf.principal = roundMoney(Number(totalMf.principal || 0) + amount);
       syncInvestmentBalance(totalMf);
     }
   }
@@ -812,9 +964,9 @@ function syncDueSipInstallments() {
       const installmentId = sipInstallmentId(sip.id, monthKey);
       if (existing.has(installmentId)) return;
       const amount = Number(sip.amount || 0);
-      bank.balance = Number(bank.balance || 0) - amount;
+      bank.balance = roundMoney(Number(bank.balance || 0) - amount);
       const bankRecord = bankRecords().find((account) => account.id === (sip.bankAccountId || defaultBankId()));
-      if (bankRecord) bankRecord.balance = Number(bankRecord.balance || 0) - amount;
+      applyBankBalanceDelta(bankRecord, -amount);
       state.sipInstallments.push({
         id: installmentId,
         sipId: sip.id,
@@ -836,13 +988,16 @@ function syncDueSipInstallments() {
 
 function syncProfileFromAccountSetup() {
   const bank = bankAccount();
-  if (bank) bank.balance = Number(state.profile.currentBalance || 0);
+  if (bank) bank.balance = roundMoney(state.profile.currentBalance || 0);
 }
 
 function renderProfile() {
   profileFields.forEach((field) => {
     const fallback = numericProfileFields.includes(field) ? 0 : "";
-    document.getElementById(field).value = state.profile[field] ?? fallback;
+    const value = state.profile[field] ?? fallback;
+    document.getElementById(field).value = numericProfileFields.includes(field)
+      ? formatAmountInput(value)
+      : value;
   });
   const setupPanel = document.getElementById("setupPanel");
   if (setupPanel) {
@@ -915,11 +1070,11 @@ function renderAccounts() {
           const returns = accountReturnTotal(account);
           return `
         <label>Invested principal
-          <input data-account-principal="${account.id}" type="number" step="any" value="${principal}">
+          <input data-account-principal="${account.id}" type="number" step="0.01" value="${formatAmountInput(principal)}">
         </label>
         ${RETURN_LOG_ACCOUNTS.includes(account.id) ? `
           <label>Current profit / loss
-            <input data-account-returns="${account.id}" type="number" step="any" value="${Number(account.returns || 0)}">
+            <input data-account-returns="${account.id}" type="number" step="0.01" value="${formatAmountInput(account.returns || 0)}">
           </label>
         ` : ""}
         <p class="muted">Returns ${formatSignedMoney(returns)}</p>
@@ -928,7 +1083,7 @@ function renderAccounts() {
         })()}
       ` : `
         <label>Balance
-          <input data-account-balance="${account.id}" type="number" step="any" value="${Number(account.balance || 0)}">
+          <input data-account-balance="${account.id}" type="number" step="0.01" value="${formatAmountInput(account.balance || 0)}">
         </label>
         <p class="muted">Bank account</p>
       `}
@@ -1033,7 +1188,7 @@ function renderSipTab() {
           <td><input data-sip-label="${sip.id}" type="text" maxlength="80" value="${escapeHtml(sip.label || "")}"></td>
           <td>${sipCategoryForAccount(sip.account)}</td>
           <td><input data-sip-day="${sip.id}" type="number" min="1" max="31" step="1" value="${Number(sip.day || 1)}"></td>
-          <td><input data-sip-amount="${sip.id}" type="number" min="0" step="any" value="${Number(sip.amount || 0)}"></td>
+          <td><input data-sip-amount="${sip.id}" type="number" min="0" step="0.01" value="${formatAmountInput(sip.amount || 0)}"></td>
           <td><select data-sip-bank="${sip.id}">${bankOptions}</select></td>
           <td>${skipped ? "Skipped" : "Active"}</td>
           <td>
@@ -1084,12 +1239,55 @@ function portfolioLogLabel(type) {
 
 function realizedReturnsFor(accountId) {
   return (state.portfolioLogs || [])
-    .filter((log) => log.account === accountId && ["maturity", "fd_payout"].includes(log.type))
+    .filter((log) => log.account === accountId && ["maturity", "fd_payout", "sale"].includes(log.type))
     .reduce((sum, log) => sum + Number(log.profit || 0), 0);
 }
 
+function investmentPortfolioTotals() {
+  const accounts = displayInvestmentAccounts();
+  const principal = accounts.reduce((sum, account) => sum + Number(account.principal || 0), 0);
+  const unrealized = accounts.reduce((sum, account) => sum + Number(account.returns || 0), 0);
+  const realized = (state.portfolioLogs || [])
+    .filter((log) => ["sale", "maturity", "fd_payout"].includes(log.type))
+    .reduce((sum, log) => sum + Number(log.profit || 0), 0);
+  return { principal, unrealized, realized };
+}
+
+function returnPercent(value, principal) {
+  return principal ? roundMoney((Number(value) / principal) * 100) : 0;
+}
+
 function accountReturnTotal(account) {
-  return Number(account.returns || 0) + realizedReturnsFor(account.id);
+  const unrealized = Number(account.returns || 0);
+  if (RETURN_LOG_ACCOUNTS.includes(account.id)) return unrealized;
+  return unrealized + realizedReturnsFor(account.id);
+}
+
+function renderInvestmentSummaryBubbles() {
+  const container = document.getElementById("investmentSummaryBubbles");
+  if (!container) return;
+  const { principal, unrealized, realized } = investmentPortfolioTotals();
+  const unrealizedPercent = returnPercent(unrealized, principal);
+  const realizedPercent = returnPercent(realized, principal);
+  const unrealizedClass = unrealized < 0 ? "negative" : unrealized > 0 ? "positive" : "";
+  const realizedClass = realized < 0 ? "negative" : realized > 0 ? "positive" : "";
+  container.innerHTML = `
+    <article class="investment-summary-bubble">
+      <span>Invested principal</span>
+      <strong>${formatMoney(principal)}</strong>
+      <p class="investment-summary-meta">Across all buckets including Bank Fund</p>
+    </article>
+    <article class="investment-summary-bubble">
+      <span>Unrealized returns</span>
+      <strong class="${unrealizedClass}">${formatSignedMoney(unrealized)}</strong>
+      <p class="investment-summary-meta">${unrealizedPercent.toFixed(2)}% of invested principal</p>
+    </article>
+    <article class="investment-summary-bubble">
+      <span>Realized returns</span>
+      <strong class="${realizedClass}">${formatSignedMoney(realized)}</strong>
+      <p class="investment-summary-meta">${realizedPercent.toFixed(2)}% of invested principal</p>
+    </article>
+  `;
 }
 
 function renderInvestmentReturnCards() {
@@ -1100,18 +1298,26 @@ function renderInvestmentReturnCards() {
     // Bank Fund interest is excluded from the active graph, but its received
     // maturity/payout interest remains visible in the account card.
     const totalReturn = accountReturnTotal(account);
-    const returnPercent = principal ? (totalReturn / principal) * 100 : 0;
+    const returnPct = returnPercent(totalReturn, principal);
     const returnClass = totalReturn < 0 ? "negative" : totalReturn > 0 ? "positive" : "";
     return `
       <article class="return-card">
         <h3>${account.name}</h3>
         <p><span>Principal</span><strong>${formatMoney(principal)}</strong></p>
         <p><span>Returns</span><strong class="${returnClass}">${formatSignedMoney(totalReturn)}</strong></p>
-        <p><span>Return %</span><strong class="${returnClass}">${returnPercent.toFixed(2)}%</strong></p>
+        <p><span>Return %</span><strong class="${returnClass}">${returnPct.toFixed(2)}%</strong></p>
         <p><span>Final value</span><strong>${formatMoney(principal + totalReturn)}</strong></p>
       </article>
     `;
   }).join("");
+}
+
+function returnBaselineBeforeDate(accountId, date) {
+  const priorLogs = (state.portfolioLogs || [])
+    .filter((log) => log.type === "return" && log.account === accountId && log.date < date)
+    .sort((a, b) => a.date.localeCompare(b.date) || String(a.id || "").localeCompare(String(b.id || "")));
+  if (priorLogs.length) return Number(priorLogs[priorLogs.length - 1].profit || 0);
+  return Number(accountById(accountId)?.returns || 0);
 }
 
 function logCurrentReturn(event) {
@@ -1120,10 +1326,10 @@ function logCurrentReturn(event) {
   if (!account) return;
   const inputValue = Number(document.getElementById("returnAmount").value || 0);
   const returnMode = document.getElementById("returnInputMode")?.value || "total";
-  const currentReturn = returnMode === "daily"
-    ? Number(account.returns || 0) + inputValue
-    : inputValue;
   const date = document.getElementById("returnDate").value;
+  const currentReturn = returnMode === "daily"
+    ? returnBaselineBeforeDate(account.id, date) + inputValue
+    : inputValue;
   const previousAccountReturn = Number(account.returns || 0);
   const hasEarlierReturnLog = state.portfolioLogs.some((log) => (
     log.type === "return" &&
@@ -1141,7 +1347,7 @@ function logCurrentReturn(event) {
       note: "Seeded from previous account return",
     });
   }
-  account.returns = currentReturn;
+  account.returns = roundMoney(currentReturn);
   syncInvestmentBalance(account);
   state.portfolioLogs = state.portfolioLogs.filter((log) => !(
     log.type === "return" &&
@@ -1172,6 +1378,8 @@ function logStockSale(event) {
   if (!account || !bank) return;
   let saleAmount = Number(document.getElementById("sellAmount").value || 0);
   let bookedProfit = Number(document.getElementById("sellProfit").value || 0);
+  let remainingReturnsAfter = null;
+  let remainingPrincipalAfter = null;
   if (document.getElementById("sellInputMode")?.value === "remaining") {
     const principalBefore = Number(document.getElementById("sellPrincipalBefore").value || 0);
     const principalAfter = Number(document.getElementById("sellPrincipalAfter").value || 0);
@@ -1180,40 +1388,46 @@ function logStockSale(event) {
     const principalSold = principalBefore - principalAfter;
     bookedProfit = profitBefore - profitAfter;
     saleAmount = principalSold + bookedProfit;
-    if (principalSold < 0 || bookedProfit < 0 || saleAmount < 0) {
-      showToast("After-sale balances cannot exceed before-sale balances.", "error");
+    if (principalSold < 0) {
+      showToast("Principal after sale cannot exceed principal before sale.", "error");
       return;
     }
+    if (saleAmount < 0) {
+      showToast("Sale proceeds cannot be negative.", "error");
+      return;
+    }
+    bookedProfit = roundMoney(saleAmount - principalSold);
+    saleAmount = roundMoney(saleAmount);
+    remainingReturnsAfter = roundMoney(profitAfter);
+    remainingPrincipalAfter = roundMoney(principalAfter);
   }
-  const principalReduction = saleAmount - bookedProfit;
-  account.principal = Math.max(0, Number(account.principal || 0) - principalReduction);
-  account.returns = Number(account.returns || 0) - bookedProfit;
+  const principalReduction = roundMoney(saleAmount - bookedProfit);
+  bookedProfit = roundMoney(bookedProfit);
+  saleAmount = roundMoney(saleAmount);
+  const accountPrincipalBefore = Number(account.principal || 0);
+  const accountReturnsBefore = Number(account.returns || 0);
+  if (remainingPrincipalAfter !== null) {
+    account.principal = remainingPrincipalAfter;
+    account.returns = remainingReturnsAfter;
+  } else {
+    account.principal = roundMoney(Math.max(0, accountPrincipalBefore - principalReduction));
+    account.returns = roundMoney(accountReturnsBefore - bookedProfit);
+  }
   if (Math.abs(account.returns) < 1) account.returns = 0;
   syncInvestmentBalance(account);
   if (account.id === "ultra_short") {
     const totalMf = accountById("mutual_funds");
     if (totalMf) {
-      totalMf.principal = Math.max(0, Number(totalMf.principal || 0) - principalReduction);
-      totalMf.returns = Number(totalMf.returns || 0) - bookedProfit;
+      totalMf.principal = roundMoney(Number(totalMf.principal || 0) + Number(account.principal || 0) - accountPrincipalBefore);
+      totalMf.returns = roundMoney(Number(totalMf.returns || 0) + Number(account.returns || 0) - accountReturnsBefore);
       if (Math.abs(totalMf.returns) < 1) totalMf.returns = 0;
       syncInvestmentBalance(totalMf);
     }
   }
-  bank.balance = Number(bank.balance || 0) + saleAmount;
+  bank.balance = roundMoney(Number(bank.balance || 0) + saleAmount);
   const saleDate = document.getElementById("sellDate").value;
   const receivingBankId = document.getElementById("sellBankAccount")?.value || defaultBankId();
-  const saleBank = bankRecords().find((item) => item.id === receivingBankId);
-  if (saleBank) saleBank.balance = Number(saleBank.balance || 0) + saleAmount;
-  state.portfolioLogs.push({
-    id: uid(),
-    date: saleDate,
-    type: "sale",
-    account: account.id,
-    amount: saleAmount,
-    profit: bookedProfit,
-    note: document.getElementById("sellNote").value.trim(),
-  });
-  state.transactions.push({
+  const saleTx = {
     id: uid(),
     date: saleDate,
     type: "bank_transfer",
@@ -1223,7 +1437,18 @@ function logStockSale(event) {
     bankAmount: saleAmount,
     amount: saleAmount,
     note: `Sale proceeds from ${account.name}`,
+  };
+  state.portfolioLogs.push({
+    id: uid(),
+    date: saleDate,
+    type: "sale",
+    account: account.id,
+    amount: saleAmount,
+    profit: bookedProfit,
+    note: document.getElementById("sellNote").value.trim(),
   });
+  state.transactions.push(saleTx);
+  applyTransactionToBankRecord(saleTx, 1);
   saveState().then(() => {
     event.target.reset();
     document.getElementById("sellDate").value = today();
@@ -1237,8 +1462,9 @@ function updateReturnPreview() {
   const preview = document.getElementById("returnPreview");
   if (!account || !preview) return;
   const value = Number(document.getElementById("returnAmount")?.value || 0);
+  const date = document.getElementById("returnDate")?.value || today();
   const total = document.getElementById("returnInputMode")?.value === "daily"
-    ? Number(account.returns || 0) + value
+    ? returnBaselineBeforeDate(account.id, date) + value
     : value;
   preview.textContent = `Calculated total return: ${formatMoney(total)}`;
 }
@@ -1258,8 +1484,11 @@ function updateSalePreview() {
   if (mode !== "remaining") return;
   prefillSaleBeforeBalances();
   const principalSold = Number(document.getElementById("sellPrincipalBefore")?.value || 0) - Number(document.getElementById("sellPrincipalAfter")?.value || 0);
-  const profitSold = Number(document.getElementById("sellProfitBefore")?.value || 0) - Number(document.getElementById("sellProfitAfter")?.value || 0);
-  preview.textContent = `Calculated: principal sold ${formatMoney(principalSold)}, booked profit ${formatMoney(profitSold)}, sale proceeds ${formatMoney(principalSold + profitSold)}`;
+  const profitBefore = Number(document.getElementById("sellProfitBefore")?.value || 0);
+  const profitAfter = Number(document.getElementById("sellProfitAfter")?.value || 0);
+  const profitSold = profitBefore - profitAfter;
+  const saleAmount = principalSold + profitSold;
+  preview.textContent = `Calculated: principal sold ${formatMoney(principalSold)}, booked profit ${formatSignedMoney(saleAmount - principalSold)}, sale proceeds ${formatMoney(saleAmount)}, remaining P/L ${formatMoney(profitAfter)}`;
 }
 
 function historicalSaleBeforeBalances(accountId, saleDate) {
@@ -1303,14 +1532,12 @@ function logMaturity(event) {
   const account = accountById(document.getElementById("maturityAccount").value);
   const bank = bankAccount();
   if (!account || !bank) return;
-  const principal = Number(document.getElementById("maturityPrincipal").value || 0);
-  const returnAmount = Number(document.getElementById("maturityReturn").value || 0);
+  const principal = roundMoney(document.getElementById("maturityPrincipal").value || 0);
+  const returnAmount = roundMoney(document.getElementById("maturityReturn").value || 0);
   const date = document.getElementById("maturityDate").value;
-  account.principal = Math.max(0, Number(account.principal || 0) - principal);
+  account.principal = roundMoney(Math.max(0, Number(account.principal || 0) - principal));
   syncInvestmentBalance(account);
-  bank.balance = Number(bank.balance || 0) + principal + returnAmount;
-  const maturityBank = bankRecords().find((item) => item.id === (document.getElementById("maturityBankAccount")?.value || defaultBankId()));
-  if (maturityBank) maturityBank.balance = Number(maturityBank.balance || 0) + principal + returnAmount;
+  bank.balance = roundMoney(Number(bank.balance || 0) + principal + returnAmount);
   state.portfolioLogs.push({
     id: uid(),
     date,
@@ -1331,6 +1558,7 @@ function logMaturity(event) {
     amount: returnAmount,
     note: `Return from ${account.name} maturity`,
   });
+  applyTransactionToBankRecord(state.transactions[state.transactions.length - 1], 1);
   saveState().then(() => {
     event.target.reset();
     document.getElementById("maturityDate").value = today();
@@ -1344,11 +1572,9 @@ function logFdPayout(event) {
   const account = accountById(document.getElementById("fdPayoutAccount").value);
   const bank = bankAccount();
   if (!account || !bank) return;
-  const payout = Number(document.getElementById("fdPayoutAmount").value || 0);
+  const payout = roundMoney(document.getElementById("fdPayoutAmount").value || 0);
   const date = document.getElementById("fdPayoutDate").value;
-  bank.balance = Number(bank.balance || 0) + payout;
-  const payoutBank = bankRecords().find((item) => item.id === (document.getElementById("fdPayoutBankAccount")?.value || defaultBankId()));
-  if (payoutBank) payoutBank.balance = Number(payoutBank.balance || 0) + payout;
+  bank.balance = roundMoney(Number(bank.balance || 0) + payout);
   state.portfolioLogs.push({
     id: uid(),
     date,
@@ -1368,6 +1594,7 @@ function logFdPayout(event) {
     amount: payout,
     note: `Monthly payout from ${account.name}`,
   });
+  applyTransactionToBankRecord(state.transactions[state.transactions.length - 1], 1);
   saveState().then(() => {
     event.target.reset();
     document.getElementById("fdPayoutDate").value = today();
@@ -1413,9 +1640,10 @@ function saveSip(id) {
 function refundPendingSip(installment) {
   const bank = bankAccount();
   if (bank && installment?.status === "pending") {
-    bank.balance = Number(bank.balance || 0) + Number(installment.amount || 0);
+    const amount = Number(installment.amount || 0);
+    bank.balance = roundMoney(Number(bank.balance || 0) + amount);
     const bankRecord = bankRecords().find((account) => account.id === (installment.bankAccountId || defaultBankId()));
-    if (bankRecord) bankRecord.balance = Number(bankRecord.balance || 0) + Number(installment.amount || 0);
+    applyBankBalanceDelta(bankRecord, amount);
   }
 }
 
@@ -1773,7 +2001,7 @@ function drawDateLabel(ctx, label, mode, x, y) {
 
 function groupedSeries(mode, count = pointCount()) {
   const baselineReturns = returnBaselines();
-  let bank = Number(bankAccount()?.balance || 0);
+  let bank = totalLoggedBankBalance();
   const accountState = Object.fromEntries(investmentAccounts().map((account) => [
     account.id,
     {
@@ -1898,7 +2126,7 @@ function overviewWindowSeries(startDate, endDate, endingBank = null) {
   // on the start date itself. This preserves same-day expenses and investments.
   const monthTransactions = state.transactions.filter((tx) => tx.date >= startDate && tx.date <= endDate);
   const monthLogs = (state.portfolioLogs || []).filter((log) => log.date >= startDate && log.date <= endDate);
-  const bankNow = endingBank === null ? Number(bankAccount()?.balance || 0) : Number(endingBank || 0);
+  const bankNow = endingBank === null ? totalLoggedBankBalance() : Number(endingBank || 0);
   const bankDelta = (tx) => {
     if (tx.type === "income") return Number(tx.amount || 0);
     if (tx.type === "expense" || tx.type === "investment") return -Number(tx.amount || 0);
@@ -1981,7 +2209,7 @@ function monthOverviewSeries(monthKey = anchorDate().slice(0, 7), endingBank = n
 }
 
 function bankBalanceAtDate(date) {
-  const currentBank = Number(bankAccount()?.balance || 0);
+  const currentBank = totalLoggedBankBalance();
   const afterTransactions = state.transactions.filter((tx) => tx.date > date);
   const afterLogs = (state.portfolioLogs || []).filter((log) => log.date > date);
   return currentBank
@@ -3193,6 +3421,7 @@ function renderInvestmentCharts() {
   const count = pointCountFrom("investmentPointCount");
   const range = rangeConfig("investment", "this_month", count);
   const mode = range.mode;
+  renderInvestmentSummaryBubbles();
   renderInvestmentReturnCards();
   returnChartState.rows = investmentValueSeries(activeInvestmentIds(), mode, range.count, range.keys);
   returnChartState.hoverIndex = null;
@@ -3219,7 +3448,7 @@ function investmentDistributionItems(mode, count, keysOverride = null) {
 
 function valueFromInput(id, fallback = 0) {
   const value = Number(document.getElementById(id)?.value || fallback);
-  return Number.isFinite(value) ? value : fallback;
+  return Number.isFinite(value) ? roundMoney(value) : fallback;
 }
 
 function latestSalaryAmount() {
@@ -3319,12 +3548,54 @@ function renderFutureSalaryLeft() {
   }
 }
 
-function growInvestment(account, annualSip, gain, yearFraction = 1) {
-  const contribution = annualSip * yearFraction;
-  account.principal += contribution;
-  const growthBase = account.principal + account.returns - contribution / 2;
-  const gainAmount = Math.max(0, growthBase) * gain * yearFraction;
-  account.returns += gainAmount;
+function buildMonthlySipSchedule({
+  baseMonthly,
+  surplusExtraAnnual = 0,
+  immediateExtraAnnual = 0,
+  flatExtraAnnual = 0,
+  incrementMonth = 1,
+  startMonth = 0,
+  applyIncrementTiming = false,
+}) {
+  const amounts = Array(12).fill(0);
+  const firstMonth = Math.min(11, Math.max(0, startMonth));
+  const surplusStart = applyIncrementTiming
+    ? Math.max(firstMonth, incrementMonth - 1)
+    : firstMonth;
+  const surplusMonths = Math.max(0, 12 - surplusStart);
+  const surplusExtraMonthly = surplusMonths > 0 ? surplusExtraAnnual / surplusMonths : 0;
+
+  const flatMonths = Math.max(0, 12 - firstMonth);
+  const flatExtraMonthly = flatMonths > 0 ? flatExtraAnnual / flatMonths : 0;
+  const immediateExtraMonthly = flatMonths > 0 ? immediateExtraAnnual / flatMonths : 0;
+
+  for (let month = firstMonth; month < 12; month += 1) {
+    amounts[month] = baseMonthly + flatExtraMonthly + immediateExtraMonthly;
+    if (month >= surplusStart) amounts[month] += surplusExtraMonthly;
+  }
+  return amounts;
+}
+
+function growInvestment(account, gain, yearFraction = 1, monthlyAmounts = []) {
+  const corpusAtStart = Number(account.principal || 0) + Number(account.returns || 0);
+  const existingGain = roundMoney(Math.max(0, corpusAtStart) * gain * yearFraction);
+
+  let contribution = 0;
+  let sipGain = 0;
+  for (let month = 0; month < 12; month += 1) {
+    const amount = Number(monthlyAmounts[month] || 0);
+    if (amount <= 0) continue;
+    const monthsOfGrowth = 12 - month;
+    contribution += amount;
+    sipGain += amount * gain * (monthsOfGrowth / 12);
+  }
+
+  contribution = roundMoney(contribution);
+  sipGain = roundMoney(sipGain);
+  const gainAmount = roundMoney(existingGain + sipGain);
+
+  account.principal = roundMoney(Number(account.principal || 0) + contribution);
+  account.returns = roundMoney(Number(account.returns || 0) + gainAmount);
   return { contribution, gainAmount };
 }
 
@@ -3333,8 +3604,8 @@ function withdrawFromInvestment(account, amount, totalCorpus) {
   const accountCorpus = Math.max(0, Number(account.principal || 0) + Number(account.returns || 0));
   const withdrawal = Math.min(accountCorpus, amount * (accountCorpus / totalCorpus));
   const remainingFraction = Math.max(0, 1 - (withdrawal / accountCorpus));
-  account.principal = Math.max(0, Number(account.principal || 0) * remainingFraction);
-  account.returns = Number(account.returns || 0) * remainingFraction;
+  account.principal = roundMoney(Math.max(0, Number(account.principal || 0) * remainingFraction));
+  account.returns = roundMoney(Number(account.returns || 0) * remainingFraction);
   return withdrawal;
 }
 
@@ -3345,8 +3616,8 @@ function withdrawFromInvestmentWithTax(account, amount, totalCorpus, taxRate) {
   const fraction = accountCorpus ? gross / accountCorpus : 0;
   const profitWithdrawn = Math.max(0, Number(account.returns || 0)) * fraction;
   const tax = profitWithdrawn * Math.max(0, taxRate || 0);
-  account.principal = Math.max(0, Number(account.principal || 0) * (1 - fraction));
-  account.returns = Number(account.returns || 0) * (1 - fraction);
+  account.principal = roundMoney(Math.max(0, Number(account.principal || 0) * (1 - fraction)));
+  account.returns = roundMoney(Number(account.returns || 0) * (1 - fraction));
   return { gross, tax, net: gross - tax };
 }
 
@@ -3388,6 +3659,7 @@ function buildProjection(accelerated = false, extraMonthlyInvestment = 0, extraY
   // calendar month, so an August projection includes August through December
   // (5 installments), rather than prorating by elapsed days.
   const yearFraction = (12 - currentDate.getMonth()) / 12;
+  const sipStartMonth = currentDate.getMonth();
   const baseCombinedSip = Math.max(1, assumptions.mfSip + assumptions.stockSip + assumptions.usStockSip);
   const mfShare = assumptions.mfSip / baseCombinedSip;
   const stockShare = assumptions.stockSip / baseCombinedSip;
@@ -3413,6 +3685,7 @@ function buildProjection(accelerated = false, extraMonthlyInvestment = 0, extraY
   for (let index = 0; index < MAX_FUTURE_YEARS; index += 1) {
     const year = currentYear + index;
     const fraction = index === 0 ? yearFraction : 1;
+    const monthStart = index === 0 ? sipStartMonth : 0;
     const salaryAtYearStart = monthlySalary;
     let salaryAnnual = salaryAtYearStart * 12;
     if (index > 0) {
@@ -3452,10 +3725,44 @@ function buildProjection(accelerated = false, extraMonthlyInvestment = 0, extraY
     cumulativeExtraInvested += totalExtraAnnual * fraction;
     cumulativeLifestyle += lifestyleAnnual * fraction;
 
-    const mfResult = growInvestment(mfState, annualMfSip, assumptions.mfGain, fraction);
-    const stockResult = growInvestment(stockState, annualStockSip, assumptions.stockGain, fraction);
-    const ultraResult = growInvestment(ultraState, annualUltraSip, assumptions.ultraGain, fraction);
-    const usStockResult = growInvestment(usStockState, annualUsStockSip, assumptions.usStockGain, fraction);
+    const applyIncrementTiming = index > 0;
+    const mfMonthly = buildMonthlySipSchedule({
+      baseMonthly: assumptions.mfSip,
+      surplusExtraAnnual: extraInvestmentAnnual * (assumptions.mfSip / mfStockBase),
+      immediateExtraAnnual: immediateExtraAnnual * mfShare,
+      flatExtraAnnual: ultraDiversionAnnual,
+      incrementMonth: assumptions.incrementMonth,
+      startMonth: monthStart,
+      applyIncrementTiming,
+    });
+    const stockMonthly = buildMonthlySipSchedule({
+      baseMonthly: assumptions.stockSip,
+      surplusExtraAnnual: extraInvestmentAnnual * (assumptions.stockSip / mfStockBase),
+      immediateExtraAnnual: immediateExtraAnnual * stockShare,
+      incrementMonth: assumptions.incrementMonth,
+      startMonth: monthStart,
+      applyIncrementTiming,
+    });
+    const ultraMonthly = buildMonthlySipSchedule({
+      baseMonthly: assumptions.ultraSip,
+      surplusExtraAnnual: extraUltraAnnual,
+      incrementMonth: assumptions.incrementMonth,
+      startMonth: monthStart,
+      applyIncrementTiming,
+    });
+    const usStockMonthly = buildMonthlySipSchedule({
+      baseMonthly: assumptions.usStockSip,
+      surplusExtraAnnual: extraUsStockAnnual,
+      immediateExtraAnnual: immediateExtraAnnual * usStockShare,
+      incrementMonth: assumptions.incrementMonth,
+      startMonth: monthStart,
+      applyIncrementTiming,
+    });
+
+    const mfResult = growInvestment(mfState, assumptions.mfGain, fraction, mfMonthly);
+    const stockResult = growInvestment(stockState, assumptions.stockGain, fraction, stockMonthly);
+    const ultraResult = growInvestment(ultraState, assumptions.ultraGain, fraction, ultraMonthly);
+    const usStockResult = growInvestment(usStockState, assumptions.usStockGain, fraction, usStockMonthly);
     const ultraCorpusBeforeWithdrawal = ultraState.principal + ultraState.returns;
     const ultraWithdrawalResult = exclusionActive
       ? withdrawFromInvestmentWithTax(ultraState, ultraCorpusBeforeWithdrawal * assumptions.ultraSpendPercent, ultraCorpusBeforeWithdrawal, assumptions.cgt)
@@ -3578,10 +3885,10 @@ function buildPostDdayRows(acceleratedRows) {
     const fixedAnnual = assumptions.fixedExpense * 12;
     const normalAnnual = assumptions.normalExpense * 12 * ((1 + assumptions.inflation) ** yearIndex);
     const lifestyleAnnual = baseLifestyleAnnual * ((1 + assumptions.inflation / 2) ** retirementYearIndex);
-    growInvestment(mfState, 0, assumptions.mfGain, 1);
-    growInvestment(stockState, 0, assumptions.stockGain, 1);
-    growInvestment(ultraState, 0, assumptions.ultraGain, 1);
-    growInvestment(usStockState, 0, assumptions.usStockGain, 1);
+    growInvestment(mfState, assumptions.mfGain, 1, Array(12).fill(0));
+    growInvestment(stockState, assumptions.stockGain, 1, Array(12).fill(0));
+    growInvestment(ultraState, assumptions.ultraGain, 1, Array(12).fill(0));
+    growInvestment(usStockState, assumptions.usStockGain, 1, Array(12).fill(0));
     const withdrawal = fixedAnnual + normalAnnual + lifestyleAnnual;
     const withdrawalResult = applyPortfolioWithdrawal([mfState, stockState, ultraState, usStockState], withdrawal, assumptions.cgt);
     const emergencyWithdrawal = Math.min(emergencyMoney, Math.max(0, withdrawal - withdrawalResult.net));
@@ -3917,7 +4224,7 @@ function renderFutureTable(rows, tbodyId = "futureRows", previousSeed = null, op
       <td>${formatMoney(row.salary / 12)}</td>
       <td>${formatMoney((row.normalExpense || 0) / 12)}</td>
       <td>${formatMoney((row.lifestyle || 0) / 12)}</td>
-      <td>${formatMoney(((row.normalExpense || 0) + (row.lifestyle || 0)) / 12)}</td>
+      <td>${formatMoney(((row.fixedExpense || 0) + (row.normalExpense || 0) + (row.lifestyle || 0)) / 12)}</td>
       <td class="group-end">${formatMoney(row.additionalInvestment ? row.additionalInvestment / 12 : 0)}</td>
       <td>${formatMoney(row.mfSip)}</td>
       <td>${formatMoney(row.stockSip)}</td>
@@ -3951,7 +4258,7 @@ function renderPostDdayTable(rows) {
       <td>${escapeHtml(row.age === "" ? "--" : String(row.age))}</td>
       <td>${formatMoney((row.normalExpense || 0) / 12)}</td>
       <td>${formatMoney((row.lifestyle || 0) / 12)}</td>
-      <td>${formatMoney(((row.normalExpense || 0) + (row.lifestyle || 0)) / 12)}</td>
+      <td>${formatMoney(((row.fixedExpense || 0) + (row.normalExpense || 0) + (row.lifestyle || 0)) / 12)}</td>
       <td class="group-end">${formatMoney(row.yearlyExpense || 0)}</td>
       <td>${formatMoney(row.taxPaid || 0)}</td>
       <td>${formatMoney(row.principal)}</td>
@@ -4014,6 +4321,89 @@ function comparisonMonthsCovered(year) {
   return 12;
 }
 
+const COMPARISON_INVESTMENT_2026_START = "2026-09-01";
+const COMPARISON_INVESTMENT_ULTRA_SHORT_RELEASE_EXCLUDED = "ultra_short";
+const COMPARISON_INVESTMENT_2026_MONTHS = 4;
+
+function comparisonYearMonthsPassed(year) {
+  const startYear = 2026;
+  const current = new Date(`${anchorDate()}T00:00:00`);
+  if (year < startYear || year > current.getFullYear()) return 0;
+  if (year < current.getFullYear()) return 12;
+  return current.getMonth() + 1;
+}
+
+function comparisonInvestmentMonthsPassed(year) {
+  const startYear = 2026;
+  const current = new Date(`${anchorDate()}T00:00:00`);
+  if (year !== startYear || year > current.getFullYear()) return 0;
+  if (current < new Date(`${COMPARISON_INVESTMENT_2026_START}T00:00:00`)) return 0;
+  return current.getMonth() - 8 + 1;
+}
+
+function annualInvestmentTotal(year, fromDate = null) {
+  const yearKey = String(year);
+  return state.transactions
+    .filter((tx) => {
+      if (tx.type !== "investment" || tx.account === "bank_fund") return false;
+      if (tx.date.slice(0, 4) !== yearKey) return false;
+      if (fromDate && tx.date < fromDate) return false;
+      return true;
+    })
+    .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+}
+
+function annualPrincipalReleasedTotal(year, fromDate = null) {
+  const yearKey = String(year);
+  return (state.portfolioLogs || [])
+    .filter((log) => {
+      if (!["sale", "maturity"].includes(log.type)) return false;
+      if (log.account === "bank_fund") return false;
+      // Ultra Short is built to be sold later; releasing it should not reduce invested / mo.
+      if (log.account === COMPARISON_INVESTMENT_ULTRA_SHORT_RELEASE_EXCLUDED) return false;
+      if (log.date.slice(0, 4) !== yearKey) return false;
+      if (fromDate && log.date < fromDate) return false;
+      return true;
+    })
+    .reduce((sum, log) => {
+      const amount = Number(log.amount || 0);
+      const profit = Number(log.profit || 0);
+      const principal = log.type === "sale" ? roundMoney(amount - profit) : amount;
+      return sum + principal;
+    }, 0);
+}
+
+function annualNetInvestmentTotal(year, fromDate = null) {
+  return annualInvestmentTotal(year, fromDate) - annualPrincipalReleasedTotal(year, fromDate);
+}
+
+function projectedSepDecInvestment2026(projected) {
+  const invested = Number(projected.invested || 0);
+  const importedAt = projected.importedAt ? new Date(projected.importedAt) : null;
+  const importMonth = importedAt?.getFullYear() === 2026 ? importedAt.getMonth() : 7;
+  const projectionMonths = Math.max(1, 12 - importMonth);
+  const monthlyRate = invested / projectionMonths;
+  return monthlyRate * COMPARISON_INVESTMENT_2026_MONTHS;
+}
+
+function projectedInvestmentMonthlyRate(projected) {
+  if (projected.year === 2026) {
+    return projectedSepDecInvestment2026(projected) / COMPARISON_INVESTMENT_2026_MONTHS;
+  }
+  return Number(projected.invested || 0) / 12;
+}
+
+function actualInvestmentMonthlyRate(actual, year) {
+  const months = year === 2026
+    ? comparisonInvestmentMonthsPassed(year)
+    : comparisonYearMonthsPassed(year);
+  if (!months) return 0;
+  const invested = year === 2026
+    ? annualNetInvestmentTotal(year, COMPARISON_INVESTMENT_2026_START)
+    : Number(actual?.invested || 0);
+  return invested / months;
+}
+
 function actualSalaryForMonths(year, monthNumbers) {
   const logs = salaryLogsSorted();
   if (!logs.length) return Number(state.profile?.monthlySalary || 0);
@@ -4043,16 +4433,10 @@ function actualComparisonRows() {
     const expenseTotal = state.transactions
       .filter((tx) => tx.type === "expense" && tx.date.slice(0, 4) === yearKey && tx.date >= "2026-08-01")
       .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
-    const acceptedSips = (state.sipInstallments || []).filter((item) => (
-      item.status === "accepted" && String(item.date || item.dueDate || "").slice(0, 4) === yearKey
-    ));
-    const sipTotal = acceptedSips.reduce((sum, item) => sum + Number(item.allocatedAmount ?? item.amount ?? 0), 0);
-    const sipByAccount = (account) => acceptedSips
-      .filter((item) => item.account === account || item.category === account)
-      .reduce((sum, item) => sum + Number(item.allocatedAmount ?? item.amount ?? 0), 0) / Math.max(1, monthCount);
-    const investmentTotal = state.transactions
-      .filter((tx) => tx.type === "investment" && tx.date.slice(0, 4) === yearKey && tx.account !== "bank_fund")
-      .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+    const investmentTotal = annualNetInvestmentTotal(
+      year,
+      year === 2026 ? COMPARISON_INVESTMENT_2026_START : null,
+    );
     const snapshot = series[index] || { principal: 0, returns: 0, final: 0 };
     rows.push({
       year,
@@ -4061,11 +4445,6 @@ function actualComparisonRows() {
       normalExpense: expenseTotal / Math.max(1, monthCount),
       lifestyle: 0,
       totalExpense: expenseTotal / Math.max(1, monthCount),
-      mfSip: sipByAccount("mutual_funds") + sipByAccount("mutual_funds_other"),
-      stockSip: sipByAccount("stocks_index"),
-      usStockSip: sipByAccount("us_stocks"),
-      ultraSip: sipByAccount("ultra_short"),
-      totalSip: sipTotal / Math.max(1, monthCount),
       invested: investmentTotal,
       principal: Number(snapshot.principal || 0),
       profit: Number(snapshot.returns || 0),
@@ -4091,23 +4470,48 @@ function adherenceScore(projected, actual, lowerIsBetter = false) {
     return lowerIsBetter ? 0 : 100;
   }
   const direction = lowerIsBetter ? expected - observed : observed - expected;
-  return Math.max(0, Math.min(100, 80 + (direction / Math.abs(expected)) * 100));
+  return Math.max(0, 80 + (direction / Math.abs(expected)) * 100);
+}
+
+function adherenceScoreForOverall(score) {
+  if (score === null) return null;
+  return Math.min(100, score);
+}
+
+function adherenceScoreDisplay(score) {
+  if (score === null) return null;
+  if (score > 110) return score;
+  return Math.min(100, score);
 }
 
 function adherenceScoreClass(score) {
-  if (score === null) return "neutral";
-  if (score >= 95) return "adherence-cyan";
-  if (score >= 85) return "adherence-dark-green";
-  if (score >= 70) return "adherence-green";
-  if (score >= 50) return "adherence-yellow";
-  if (score >= 30) return "adherence-orange";
+  const value = adherenceScoreDisplay(score);
+  if (value === null) return "neutral";
+  if (value >= 95) return "adherence-cyan";
+  if (value >= 85) return "adherence-dark-green";
+  if (value >= 70) return "adherence-green";
+  if (value >= 50) return "adherence-yellow";
+  if (value >= 30) return "adherence-orange";
   return "adherence-red";
 }
 
-function adherenceScoreMarkup(score) {
-  return score === null
-    ? `<span class="neutral">--</span>`
-    : `<strong class="${adherenceScoreClass(score)}">${score.toFixed(0)}</strong>`;
+function adherenceScoreMarkup(score, { showDenom = true } = {}) {
+  if (score === null) return `<span class="neutral">--</span>`;
+  const display = adherenceScoreDisplay(score);
+  const denom = showDenom ? `<span class="adherence-score-denom">/100</span>` : "";
+  return `<strong class="${adherenceScoreClass(score)}">${display.toFixed(0)}${denom}</strong>`;
+}
+
+function adherenceScoreLabel(key) {
+  return {
+    salary: "salary",
+    expense: "expense",
+    overall: "overall",
+    investedPerYear: "investment / mo",
+    totalInvested: "total invested",
+    profit: "profit",
+    corpus: "corpus",
+  }[key] || key;
 }
 
 function calculateAdherenceRows(projectedRows, actualRows) {
@@ -4118,7 +4522,7 @@ function calculateAdherenceRows(projectedRows, actualRows) {
     const scores = {
       salary: adherenceScore(projected.salary / 12, actual.salary),
       expense: adherenceScore(((projected.fixedExpense || 0) + (projected.normalExpense || 0) + (projected.lifestyle || 0)) / 12, actual.totalExpense, true),
-      sip: adherenceScore(Number(projected.mfSip || 0) + Number(projected.stockSip || 0) + Number(projected.usStockSip || 0) + Number(projected.ultraSip || 0), actual.totalSip),
+      investedPerYear: adherenceScore(projectedInvestmentMonthlyRate(projected), actualInvestmentMonthlyRate(actual, projected.year)),
       totalInvested: adherenceScore(projected.principal, actual.principal),
       profit: adherenceScore(projected.profit, actual.profit),
       corpus: adherenceScore(projected.corpus, actual.corpus),
@@ -4126,12 +4530,25 @@ function calculateAdherenceRows(projectedRows, actualRows) {
     scores.overall = [
       [scores.salary, 0.30],
       [scores.expense, 0.30],
-      [scores.totalInvested, 0.15],
+      [scores.totalInvested, 0.25],
       [scores.profit, 0.15],
-      [scores.sip, 0.10],
-    ].reduce((sum, [score, weight]) => sum + (score === null ? 80 : score) * weight, 0);
+    ].reduce((sum, [score, weight]) => sum + (adherenceScoreForOverall(score) ?? 80) * weight, 0);
     return { year: projected.year, scores };
   }).filter(Boolean);
+}
+
+function renderAdherenceSummaryCards(rows, keys) {
+  const averages = Object.fromEntries(keys.map((key) => [
+    key,
+    rows.reduce((sum, row) => sum + (row.scores[key] ?? 0), 0) / rows.length,
+  ]));
+  return keys.map((key) => `
+    <article class="adherence-card${key === "overall" ? " adherence-card-overall" : ""}">
+      <span>Average ${adherenceScoreLabel(key)} score</span>
+      ${adherenceScoreMarkup(averages[key])}
+      <small>${rows.length} year${rows.length === 1 ? "" : "s"}</small>
+    </article>
+  `).join("");
 }
 
 function renderFutureAdherence(projectedRows, actualRows) {
@@ -4147,18 +4564,16 @@ function renderFutureAdherence(projectedRows, actualRows) {
     tbody.innerHTML = "";
     return;
   }
-  const keys = ["salary", "expense", "sip", "totalInvested", "profit", "corpus", "overall"];
-  const averages = Object.fromEntries(keys.map((key) => [key, rows.reduce((sum, row) => sum + row.scores[key], 0) / rows.length]));
-  summary.innerHTML = keys.map((key) => `
-    <article class="adherence-card">
-      <span>Average ${key === "overall" ? "overall" : key === "totalInvested" ? "total invested" : key} score</span>
-      ${adherenceScoreMarkup(averages[key])}
-      <small>${rows.length} year${rows.length === 1 ? "" : "s"}</small>
-    </article>
-  `).join("");
+  const primaryKeys = ["salary", "expense", "overall"];
+  const secondaryKeys = ["investedPerYear", "totalInvested", "profit", "corpus"];
+  const tableKeys = ["salary", "expense", "investedPerYear", "totalInvested", "profit", "corpus", "overall"];
+  summary.innerHTML = `
+    <div class="future-adherence-summary future-adherence-summary-primary">${renderAdherenceSummaryCards(rows, primaryKeys)}</div>
+    <div class="future-adherence-summary future-adherence-summary-secondary">${renderAdherenceSummaryCards(rows, secondaryKeys)}</div>
+  `;
   tbody.innerHTML = rows.map((row) => `<tr>
     <th>${row.year}</th>
-    ${keys.map((key) => `<td>${adherenceScoreMarkup(row.scores[key])}</td>`).join("")}
+    ${tableKeys.map((key) => `<td>${adherenceScoreMarkup(row.scores[key], { showDenom: false })}</td>`).join("")}
   </tr>`).join("");
 }
 
@@ -4168,13 +4583,10 @@ function renderFutureComparisonTable(projectedRows, actualRows) {
   const actualByYear = Object.fromEntries(actualRows.map((row) => [row.year, row]));
   tbody.innerHTML = projectedRows.map((projected) => {
     const actual = actualByYear[projected.year];
-    const totalSip = Number(projected.mfSip || 0) + Number(projected.stockSip || 0)
-      + Number(projected.usStockSip || 0) + Number(projected.ultraSip || 0);
     const cells = [
       [projected.salary / 12, actual && actual.salary],
       [((projected.fixedExpense || 0) + (projected.normalExpense || 0) + (projected.lifestyle || 0)) / 12, actual && actual.totalExpense],
-      [totalSip, actual && actual.totalSip],
-      [projected.invested, actual && actual.invested],
+      [projectedInvestmentMonthlyRate(projected), actual && actualInvestmentMonthlyRate(actual, projected.year)],
       [projected.principal, actual && actual.principal],
       [projected.profit, actual && actual.profit],
       [projected.corpus, actual && actual.corpus],
@@ -4260,7 +4672,6 @@ function renderFutureComparison() {
     projectedCorpus: 0, actualCorpus: 0,
     projectedSalary: 0, actualSalary: 0,
     projectedExpense: 0, actualExpense: 0,
-    projectedSip: 0, actualSip: 0,
   };
   const graphRows = [origin, ...chartRows];
   futureComparisonCorpusChartState.rows = graphRows;
@@ -4364,7 +4775,7 @@ function renderCharts() {
   const previousWindowStartDate = new Date(`${currentWindowStart}T00:00:00`);
   const previousWindowStart = localIsoDate(new Date(previousWindowStartDate.getFullYear(), previousWindowStartDate.getMonth() - 1, 25));
   const previousWindowEnd = currentWindowStart;
-  const rows = overviewWindowSeries(currentWindowStart, currentDate, Number(bankAccount()?.balance || 0));
+  const rows = overviewWindowSeries(currentWindowStart, currentDate, totalLoggedBankBalance());
   mainChartState.rows = rows;
   mainChartState.hoverIndex = null;
   mainChartState.points = drawLineChart(document.getElementById("mainChart"), rows, null, mode);
@@ -4469,10 +4880,6 @@ function nearestFutureComparisonSalaryChartPoint(mouseX) {
 
 function nearestFutureComparisonExpenseChartPoint(mouseX) {
   return nearestPoint(futureComparisonExpenseChartState.points, mouseX);
-}
-
-function nearestFutureComparisonSipChartPoint(mouseX) {
-  return nearestPoint(futureComparisonSipChartState.points, mouseX);
 }
 
 function redrawMainChartWithHover(hoverIndex) {
@@ -4812,7 +5219,7 @@ function bindEvents() {
 
   document.getElementById("saveProfile").addEventListener("click", async () => {
     numericProfileFields.forEach((field) => {
-      state.profile[field] = Number(document.getElementById(field).value || 0);
+      state.profile[field] = roundMoney(document.getElementById(field).value || 0);
     });
     state.profile.birthday = document.getElementById("birthday").value || "";
     syncProfileFromAccountSetup();
@@ -4828,15 +5235,15 @@ function bindEvents() {
   document.getElementById("saveAccounts").addEventListener("click", async () => {
     document.querySelectorAll("[data-account-balance]").forEach((input) => {
       const account = accountById(input.dataset.accountBalance);
-      if (account) account.balance = Number(input.value || 0);
+      if (account) account.balance = roundMoney(input.value || 0);
     });
     document.querySelectorAll("[data-account-principal]").forEach((input) => {
       const account = accountById(input.dataset.accountPrincipal);
-      if (account) account.principal = Number(input.value || 0);
+      if (account) account.principal = roundMoney(input.value || 0);
     });
     document.querySelectorAll("[data-account-returns]").forEach((input) => {
       const account = accountById(input.dataset.accountReturns);
-      if (account) account.returns = Number(input.value || 0);
+      if (account) account.returns = roundMoney(input.value || 0);
     });
     state.accounts.forEach(syncInvestmentBalance);
     try {
@@ -4853,6 +5260,7 @@ function bindEvents() {
   document.getElementById("returnInputMode")?.addEventListener("change", updateReturnPreview);
   document.getElementById("returnAmount")?.addEventListener("input", updateReturnPreview);
   document.getElementById("returnAccount")?.addEventListener("change", updateReturnPreview);
+  document.getElementById("returnDate")?.addEventListener("change", updateReturnPreview);
   document.getElementById("sellInputMode")?.addEventListener("change", updateSalePreview);
   document.getElementById("sellAccount")?.addEventListener("change", () => {
     prefillSaleBeforeBalances.lastKey = null;
@@ -4882,15 +5290,20 @@ function bindEvents() {
     const deleteButton = event.target.closest("[data-sip-delete]");
     const acceptButton = event.target.closest("[data-sip-accept]");
     const rejectButton = event.target.closest("[data-sip-reject]");
-    const saveBankButton = event.target.closest("[data-save-bank]");
     const defaultBankButton = event.target.closest("[data-default-bank]");
     if (saveButton) saveSip(saveButton.dataset.sipSave);
     if (skipButton) toggleSkipSip(skipButton.dataset.sipSkip);
     if (deleteButton) deleteSip(deleteButton.dataset.sipDelete);
     if (acceptButton) acceptSipInstallment(acceptButton.dataset.sipAccept);
     if (rejectButton) rejectSipInstallment(rejectButton.dataset.sipReject);
-    if (saveBankButton) saveBankBalance(saveBankButton.dataset.saveBank);
     if (defaultBankButton) makeDefaultBank(defaultBankButton.dataset.defaultBank);
+  });
+
+  document.getElementById("toggleBankActualFreeze")?.addEventListener("click", toggleBankActualBalanceFreeze);
+  document.getElementById("bankAccountRows")?.addEventListener("input", (event) => {
+    if (event.target.matches("[data-bank-actual-input]") && !bankActualBalancesFrozen()) {
+      updateBankReconciliationDisplay();
+    }
   });
 
   document.getElementById("transactionForm").addEventListener("submit", async (event) => {
