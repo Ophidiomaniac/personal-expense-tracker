@@ -394,6 +394,7 @@
           </section>
 
           <section id="investments" class="tab-panel">
+            <div id="investmentSummaryBubbles" class="investment-summary-bubbles"></div>
             <div id="investmentReturnCards" class="return-card-grid"></div>
             <div class="chart-box returns-chart line-chart-box">
               <div class="section-title">
@@ -664,26 +665,34 @@
           </section>
 
           <section id="banks" class="tab-panel">
-            <div class="section-title">
+            <div class="section-title banks-table-toolbar">
               <h2>Bank Accounts</h2>
-              <strong id="bankAccountsTotal" class="mini-metric bank-total-metric">--</strong>
+              <div class="banks-table-actions">
+                <button id="toggleBankActualFreeze" class="button secondary compact-button" type="button" aria-pressed="false">Freeze actual balances</button>
+              </div>
             </div>
             <div class="table-wrap">
-              <table>
+              <table class="banks-table">
                 <thead>
-                  <tr><th>Name</th><th>Current balance</th><th>Default</th><th>Action</th></tr>
+                  <tr>
+                    <th>Name</th>
+                    <th>Current balance</th>
+                    <th>Actual balance</th>
+                    <th>Delta</th>
+                  </tr>
                 </thead>
                 <tbody id="bankAccountRows"></tbody>
                 <tfoot>
-                  <tr><th>Total balance</th><th id="bankAccountsTotalFooter">--</th><th colspan="2"></th></tr>
+                  <tr>
+                    <th>Total</th>
+                    <th id="bankLoggedTotalFooter">--</th>
+                    <th id="bankActualTotalFooter">--</th>
+                    <th id="bankDeltaTotalFooter">--</th>
+                  </tr>
                 </tfoot>
               </table>
             </div>
             <div class="bank-balance-check">
-              <strong>Logged bank balance</strong>
-              <span id="bankLoggedBalance">--</span>
-              <strong>Delta</strong>
-              <span id="bankBalanceDelta">--</span>
               <p id="bankDeltaSuggestion" class="bank-delta-suggestion" hidden></p>
             </div>
 
@@ -779,6 +788,7 @@
                   <label>Salary increment month (1-12)
                     <input id="futureIncrementMonth" type="number" min="1" max="12" step="1" value="1">
                   </label>
+                  <p class="muted future-assumption-note">Salary rises from this month each year. Surplus SIP step-ups from the accelerated projection also start in this month, not in January.</p>
                 </div>
                 <div class="form-grid future-assumptions row-3">
                   <label>Other MF monthly SIP
@@ -1067,8 +1077,8 @@
                       <th>Year</th>
                       <th>Salary</th>
                       <th>Expense</th>
-                      <th>SIP</th>
-                      <th>Invested</th>
+                      <th>Inv / mo</th>
+                      <th>Total invested</th>
                       <th>Profit</th>
                       <th>Corpus</th>
                       <th>Overall</th>
@@ -1086,14 +1096,13 @@
                       <th rowspan="2">Year</th>
                       <th colspan="2">Salary / mo</th>
                       <th colspan="2">Total expense / mo</th>
-                      <th colspan="2">Total SIP / mo</th>
-                      <th colspan="2">Invested / year</th>
+                      <th colspan="2">Invested / mo</th>
                       <th colspan="2">Total invested</th>
                       <th colspan="2">Profit</th>
                       <th colspan="2">Corpus</th>
                     </tr>
                     <tr>
-                      <th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th>
+                      <th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th>
                       <th>Projected</th><th>Actual</th><th>Projected</th><th>Actual</th>
                 </tr>
                   </thead>
@@ -1118,7 +1127,8 @@
               </div>
               <div class="future-comparison-definitions muted">
                 <p><strong>Expense:</strong> projected total expense combines fixed expense, inflation-adjusted normal expense, and lifestyle expense. Actual total expense is the logged expense total averaged over the months that have actually elapsed in that year.</p>
-                <p><strong>SIP and investment:</strong> projected and actual totals include Other Mutual Funds, Stocks / Index, US Stocks, and Ultra Short Fund. Bank Fund is excluded from these totals.</p>
+                <p><strong>Investment:</strong> projected and actual invested / mo use the same monthly pace logic as the investment / mo score. Actual invested / mo is net new capital: investment transactions minus principal released from sales and maturities in other MF, stocks, and US stocks (reinvested sale proceeds are not double-counted). Ultra Short purchases still count toward invested / mo, but Ultra Short sales and maturities do not reduce it because that bucket is built to be sold later. Total invested is cumulative principal in Other Mutual Funds, Stocks / Index, US Stocks, and Ultra Short Fund at year-end. Bank Fund is excluded.</p>
+                <p><strong>Investment / mo score:</strong> visual-only monthly investment pace check (not included in overall score). For 2026 it compares Sep–Dec projected monthly investment (projected Sep–Dec total ÷ 4) against your actual monthly average since 1 Sep (logged investment since 1 Sep ÷ months elapsed). From 2027 onward, projected is yearly investment ÷ 12 and actual is logged yearly investment ÷ months elapsed in that year.</p>
                 <p><strong>Ultra Short withdrawal:</strong> during its exclusion period, the projected Ultra Short SIP is still invested and earns its assumed return, then the configured percentage of its year-end value is withdrawn. The withdrawal reduces the projected Ultra Short principal and profit, so it is already reflected in projected total invested, profit, and corpus.</p>
               </div>
             </div>
@@ -1129,7 +1139,7 @@
                 <li><strong>Salary:</strong> monthly salary after the decaying increment formula. The increment starts at your initial rate and approaches the final rate.</li>
                 <li><strong>Normal expense:</strong> monthly lifestyle expense after inflation. Fixed expense is shown above because it stays constant.</li>
                 <li><strong>Lifestyle expense:</strong> monthly surplus money not routed to extra investment under the accelerated scenario.</li>
-                <li><strong>Total expense:</strong> monthly normal expense plus lifestyle expense. Fixed expense is shown above separately.</li>
+                <li><strong>Total expense:</strong> monthly fixed expense plus normal expense plus lifestyle expense.</li>
                 <li><strong>Yearly expense:</strong> post-job annual withdrawal need, including fixed expense, normal expense, and lifestyle expense.</li>
                 <li><strong>Additional investment:</strong> new monthly investment added compared with the previous projected year. It includes MF, stock, Ultra Short, and US stock increases.</li>
                 <li><strong>Other MF / Stock / Ultra Short / US stock SIP:</strong> monthly SIP used in that projected year after surplus split. Current year keeps the entered SIP.</li>
